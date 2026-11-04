@@ -370,6 +370,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
   <button class="item" onclick="go('ri')"><svg class="ic"><use href="#i-cash"/></svg>Income report</button>
   <button class="item" onclick="go('re')"><svg class="ic"><use href="#i-fuel"/></svg>Expense report</button>
   <button class="item" onclick="go('rw')"><svg class="ic"><use href="#i-person"/></svg>Salary report</button>
+  <button class="item" onclick="go('ra')"><svg class="ic"><use href="#i-cash"/></svg>Advance to owner</button>
   <button class="item" onclick="go('report')"><svg class="ic"><use href="#i-lorry"/></svg>Vehicle report</button>
   <button class="item" onclick="go('bill')"><svg class="ic"><use href="#i-person"/></svg>Agent bill</button>
 </aside>
@@ -412,6 +413,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
     <div class="row tap" onclick="showPage('d-collect')"><span class="lbl">To collect (pending) ›</span><span class="val sm" id="dReceivable">₹0</span></div>
     <div class="row tap" onclick="showPage('d-pay')"><span class="lbl">To pay (pending) ›</span><span class="val sm" id="dPayable">₹0</span></div>
     <div class="row"><span class="lbl">Advance paid (not in expense)</span><span class="val sm" id="dAdvance">₹0</span></div>
+    <div class="row"><span class="lbl">Advance received from agents</span><span class="val sm" id="dAdvIn">₹0</span></div>
 
     <!-- worksite scene: hill, excavator, tipper lorry -->
     <svg class="scene" viewBox="0 0 560 74" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
@@ -515,7 +517,17 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
       <div class="field"><label for="fAgent" id="lblAgent">Agent</label><select id="fAgent"></select></div>
     </div>
 
+    <div class="seg" id="rowKind" style="display:none;margin-bottom:12px">
+      <button type="button" class="sel on" id="kindSale" onclick="setKind('SALE')"><svg class="ic"><use href="#i-lorry"/></svg>MATERIAL</button>
+      <button type="button" class="sel" id="kindAdv" onclick="setKind('ADV')"><svg class="ic"><use href="#i-cash"/></svg>ADVANCE</button>
+    </div>
+
     <div class="field" id="rowVehicle"><label for="fVehicle">Vehicle</label><select id="fVehicle"></select></div>
+
+    <div class="grid2" id="rowAdvIn" style="display:none">
+      <div class="field"><label for="fOwner">Paid to (owner)</label><select id="fOwner"></select></div>
+      <div class="field"><label for="fRecvBy">Received by</label><input id="fRecvBy" list="recvList" autocomplete="off" placeholder="Any name"><datalist id="recvList"></datalist></div>
+    </div>
 
     <div class="field" id="rowExpCat" style="display:none"><label for="fExpCat">Expense type</label><select id="fExpCat"></select></div>
     <div class="field" id="rowEmployee" style="display:none"><label for="fEmployee" id="lblEmployee">Employee / Vehicle</label><select id="fEmployee"></select></div>
@@ -631,6 +643,8 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
     <div class="row"><span class="lbl">To collect</span><span class="val sm" id="rsRec">₹0</span></div>
     <div class="row"><span class="lbl">To pay</span><span class="val sm" id="rsPay">₹0</span></div>
     <div class="row"><span class="lbl">Advance paid (not in expense)</span><span class="val sm" id="rsAdv">₹0</span></div>
+    <div class="row"><span class="lbl">Capital invested</span><span class="val sm" id="rsCap">₹0</span></div>
+    <div class="row"><span class="lbl">Net after capital</span><span class="val sm" id="rsRoi">₹0</span></div>
   </div>
 
 
@@ -708,6 +722,33 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
   <div id="reBody"></div>
 </div>
 
+<div class="page" id="page-ra">
+  <div class="pcap"><svg class="ic"><use href="#i-cash"/></svg>Advance to owner</div>
+  <div class="rfil">
+    <input type="date" id="raFrom" title="From date">
+    <input type="date" id="raTo" title="To date">
+  </div>
+  <div class="rfil">
+    <select id="raOwner"><option value="">All owners</option></select>
+    <select id="raAgent"><option value="">All agents</option></select>
+  </div>
+  <div class="qbtn">
+    <button onclick="rQuick('ra',7)">7 days</button>
+    <button onclick="rQuick('ra',30)">30 days</button>
+    <button onclick="rQuick('ra',0)">All</button>
+  </div>
+  <div class="ledger num" style="padding-bottom:16px">
+    <div class="lhead"><svg class="ic"><use href="#i-cash"/></svg>Summary</div>
+    <div class="row net"><span class="lbl">Total advance paid</span><span class="val" id="raTotal">₹0</span></div>
+    <div class="row"><span class="lbl">Payments</span><span class="val sm" id="raCount">0</span></div>
+  </div>
+  <div class="btnrow" style="margin-bottom:14px">
+    <button class="btn" onclick="rPdf('ra')">PDF</button>
+    <button class="btn ghost" onclick="rCsv('ra')">CSV</button>
+  </div>
+  <div id="raBody"></div>
+</div>
+
 <div class="page" id="page-rw">
   <div class="pcap"><svg class="ic"><use href="#i-person"/></svg>Salary report</div>
   <div class="rfil">
@@ -763,6 +804,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
     <div class="row"><span class="lbl">Less: advance paid by agent</span><span class="val" id="blAdv">₹0</span></div>
     <div class="row"><span class="lbl">Already paid (not deducted)</span><span class="val sm" id="blPaidExp">₹0</span></div>
     <div class="row net"><span class="lbl">Net payable</span><span class="val" id="blNet">₹0</span></div>
+    <div class="row"><span class="lbl">Less: advance paid to owner</span><span class="val" id="blAdvIn">₹0</span></div>
     <div class="row"><span class="lbl">Already received</span><span class="val sm" id="blGot">₹0</span></div>
     <div class="row"><span class="lbl">Balance due</span><span class="val sm" id="blDue">₹0</span></div>
   </div>
@@ -837,6 +879,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
       <li onclick="showPage('m-vehicles')"><span class="lic"><svg class="ic"><use href="#i-lorry"/></svg></span><span class="nm">Vehicles</span><span class="cnt" id="cVehicles"></span><span class="chev">›</span></li>
       <li onclick="showPage('m-employees')"><span class="lic"><svg class="ic"><use href="#i-person"/></svg></span><span class="nm">Employees</span><span class="cnt" id="cEmployees"></span><span class="chev">›</span></li>
       <li onclick="showPage('m-agents')"><span class="lic"><svg class="ic"><use href="#i-person"/></svg></span><span class="nm">Agents</span><span class="cnt" id="cAgents"></span><span class="chev">›</span></li>
+      <li onclick="showPage('m-owners')"><span class="lic"><svg class="ic"><use href="#i-cash"/></svg></span><span class="nm">Owners</span><span class="cnt" id="cOwners"></span><span class="chev">›</span></li>
       <li onclick="showPage('m-brokers')"><span class="lic"><svg class="ic"><use href="#i-person"/></svg></span><span class="nm">Brokers</span><span class="cnt" id="cBrokers"></span><span class="chev">›</span></li>
       <li onclick="showPage('m-machines')"><span class="lic"><svg class="ic"><use href="#i-exc"/></svg></span><span class="nm">Machines / assets</span><span class="cnt" id="cMach"></span><span class="chev">›</span></li>
       <li onclick="showPage('m-quality')"><span class="lic"><svg class="ic"><use href="#i-land"/></svg></span><span class="nm">Materials</span><span class="cnt" id="cQual"></span><span class="chev">›</span></li>
@@ -901,6 +944,48 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
     <ul class="mlist" id="agVehicles"></ul>
     <p class="hint">Tick the lorries that belong to this agent. Only these vehicle numbers are offered when you pick this agent on an entry. A vehicle cannot be removed from Manage while it is mapped here.</p>
     <div class="delall"><button class="btn" onclick="delAgentNow()">Delete this agent</button></div>
+  </div>
+</div>
+
+<div class="page" id="page-m-site">
+  <div class="backbar"><button onclick="showPage('m-sites')">‹ Sites</button><span class="ttl" id="stTitle">Site <svg class="ic"><use href="#i-land"/></svg></span></div>
+
+  <div class="ledger num" style="padding-bottom:16px">
+    <div class="lhead"><svg class="ic"><use href="#i-cash"/></svg>Invested in this site</div>
+    <div class="row"><span class="lbl">Opening capital</span><span class="val" id="stCapVal">₹0</span></div>
+    <div class="row"><span class="lbl">Further investment</span><span class="val" id="stMoreVal">₹0</span></div>
+    <div class="row net"><span class="lbl">Total invested</span><span class="val" id="stTotVal">₹0</span></div>
+  </div>
+
+  <div class="card">
+    <h2><svg class="ic"><use href="#i-cash"/></svg>Opening capital</h2>
+    <div class="grid2">
+      <div class="field"><label for="stCapAmt">Amount ₹</label><input type="number" id="stCapAmt" inputmode="decimal"></div>
+      <div class="field"><label for="stCapDate">Date</label><input type="date" id="stCapDate"></div>
+    </div>
+    <div class="field"><label for="stCapNote">Note</label><input id="stCapNote"></div>
+    <button class="btn" onclick="saveCapital()">Save opening capital</button>
+  </div>
+
+  <div class="card">
+    <h2><svg class="ic"><use href="#i-chart"/></svg>Further investment</h2>
+    <ul class="mlist" id="stList"></ul>
+    <div class="grid2" style="margin-top:10px">
+      <div class="field"><label for="stAddAmt">Amount ₹</label><input type="number" id="stAddAmt" inputmode="decimal"></div>
+      <div class="field"><label for="stAddDate">Date</label><input type="date" id="stAddDate"></div>
+    </div>
+    <div class="field"><label for="stAddNote">Note</label><input id="stAddNote"></div>
+    <button class="btn" onclick="addInvestment()">Add investment</button>
+  </div>
+</div>
+
+<div class="page" id="page-m-owners">
+  <div class="backbar"><button onclick="showPage('manage')">‹ Manage</button><span class="ttl">Owners <svg class="ic"><use href="#i-cash"/></svg></span></div>
+  <div class="card">
+    <p class="hint" style="margin-top:0">Who receives an advance paid for material. Used by the Advance to owner report.</p>
+    <ul class="mlist" id="mOwners"></ul>
+    <div class="addrow"><input id="addOwner" placeholder="Owner name"><button class="btn" onclick="addMaster('owners','addOwner')">Add</button></div>
+    <div class="delall"><button class="btn" onclick="delAll('owners','Owners')">Delete all unused owners</button></div>
   </div>
 </div>
 
@@ -973,7 +1058,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 
 <script>
 /* ================= DATA ================= */
-const APP_VERSION = 'v41';
+const APP_VERSION = 'v45';
 const KEY = 'ansar_db_v1';
 const seed = {
   sites: ['KONDOTTY', 'PALLIKKAL'],
@@ -986,6 +1071,8 @@ const seed = {
   ],
   agents: [{name:'SHAHIN', vehicles:[]}],
   brokers: [],
+  owners: ['OWNER'],
+  capital: {},
   expenseCats: ['QUARRY CASH','VEHICLE','VEHICLE FUEL','VEHICLE REPAIR','MACHINE FUEL','MACHINE REPAIR','SALARY','ADVANCE SALARY','ADVANCE PAY','OTHER'],
   machines: ['EXCAVATOR 1','BREAKER','JCB'],
   qualityTypes: ['FIRST QUALITY','SECOND QUALITY','THIRD QUALITY'],
@@ -998,9 +1085,10 @@ catch(e){ db = structuredClone(seed); }
 // Brings any older database (or restored backup) up to the current shape.
 function migrate(x){
   x = x || {};
-  ['sites','vehicles','employees','agents','expenseCats','entries','qualities','machines','qualityTypes','brokers'].forEach(k => {
+  ['sites','vehicles','employees','agents','expenseCats','entries','qualities','machines','qualityTypes','brokers','owners'].forEach(k => {
     if(!Array.isArray(x[k])) x[k] = Array.isArray(seed[k]) ? structuredClone(seed[k]) : [];
   });
+  if(!x.capital || typeof x.capital !== 'object' || Array.isArray(x.capital)) x.capital = {};
   x.agents = x.agents.map(a => typeof a === 'string' ? {name:a, vehicles:[]} : {name:a.name, vehicles:a.vehicles||[]});
   x.employees = x.employees.map(e => typeof e === 'string' ? {name:e, contact:'', type:'OTHER'} : e);
   seed.expenseCats.forEach(c => { if(!x.expenseCats.includes(c)) x.expenseCats.push(c); });
@@ -1010,6 +1098,8 @@ function migrate(x){
   x.entries.forEach(e => {
     add(x.sites, e.site);
     add(x.brokers, e.broker);
+    add(x.vehicles, e.vehicle);
+    add(x.owners, e.owner);
     add(x.qualities, e.quality);
     add(x.qualityTypes, e.qtype);
     if(e.agent && !x.agents.some(a => a.name === e.agent)) x.agents.push({name:e.agent, vehicles:[]});
@@ -1080,6 +1170,7 @@ function showPage(p){
   if(p.startsWith('m-')) renderManage();
   if(p==='m-backup') renderStorage();
   if(p==='m-agent') renderAgent();
+  if(p==='m-site') renderSite();
   if(p.startsWith('d-')) renderDashSub(p);
   if(p==='entry') refreshFormSelects();
   window.scrollTo(0,0);
@@ -1089,28 +1180,46 @@ function showPage(p){
 let ctype = 'INCOME';
 $('segIncome').addEventListener('click', () => setType('INCOME'));
 $('segExpense').addEventListener('click', () => setType('EXPENSE'));
+let kind = 'SALE';
+function isAdvIn(e){ return e.ctype==='INCOME' && e.kind==='ADV'; }
+function setKind(k){
+  kind = k;
+  $('kindSale').classList.toggle('on', k==='SALE');
+  $('kindAdv').classList.toggle('on', k==='ADV');
+  applyVis();
+}
+function applyVis(){
+  const inc = ctype==='INCOME';
+  const adv = inc && kind==='ADV';
+  $('rowKind').style.display = inc ? 'flex' : 'none';
+  $('rowAdvIn').style.display = adv ? '' : 'none';
+  $('rowVehicle').style.display = inc ? '' : 'none';
+  $('rowQuality').style.display = (inc && !adv) ? '' : 'none';
+  $('rowQtyRate').style.display = (inc && !adv) ? '' : 'none';
+  $('rowAuto').style.display = (inc && !adv) ? '' : 'none';
+  $('rowAdvNext').style.display = adv ? 'none' : (inc ? '' : '');
+  $('rowBalance').style.display = adv ? 'none' : '';
+  $('fldMode').style.display = '';
+  // Broker and address belong to the vehicle ledger only
+  const vehSection = formSection === 'VEH';
+  $('rowBroker').style.display = (vehSection && !adv) ? '' : 'none';
+  $('fldAddress').style.display = (vehSection && inc && !adv) ? '' : 'none';
+  $('lblCash').textContent = adv ? 'Advance amount ₹' : (inc ? 'Total amount ₹' : 'Expense amount ₹');
+}
 function setType(t){
   ctype = t;
   $('segIncome').classList.toggle('on', t==='INCOME');
   $('segExpense').classList.toggle('on', t==='EXPENSE');
   const inc = t==='INCOME';
-  $('rowVehicle').style.display = inc?'':'none';
   $('rowAgentAddr').style.display = '';
   agentVehicles();
-  $('fldAddress').style.display = inc?'':'none';
   $('lblAgent').textContent = inc ? 'Agent' : 'Agent (expense charged to)';
-  $('rowQtyRate').style.display = inc ? '' : 'none';
-  $('rowAuto').style.display = inc ? '' : 'none';
-  $('rowQuality').style.display = inc ? '' : 'none';
   $('rowOT').style.display = 'none';
-  $('rowBroker').style.display = '';
-  $('fldMode').style.display = '';
-  $('rowAdvNext').style.display = '';
-  $('rowBalance').style.display = '';
   $('rowExpCat').style.display = inc?'none':'';
   $('rowEmployee').style.display = inc?'none':'';
+  if(!inc) kind = 'SALE';
+  applyVis();
   if(!inc) expSubjects();
-  $('lblCash').textContent = inc ? 'Total amount ₹' : 'Expense amount ₹';
   $('lblAdv').textContent = inc ? 'Received now ₹' : 'Paid now ₹';
   calc();
 }
@@ -1150,6 +1259,7 @@ function sectionCats(){
   return db.expenseCats.filter(c => {
     const g = expGroup(c);
     if(formSection === 'VEH') return g !== 'MACH';
+    if(/ADVANCE PAY|AD PAY/.test(c.toUpperCase())) return false;   // quarry: no advance pay
     return !isCashCat(c) && g !== 'VEH';
   });
 }
@@ -1175,7 +1285,7 @@ function expSubjects(){
     $('rowOT').style.display   = (g==='EMP' || advance) ? '' : 'none';
     $('rowWage').style.display = (g==='EMP' && !advance) ? '' : 'none';
     $('rowWeek').style.display = (g==='EMP' || advance) ? '' : 'none';
-    $('rowBroker').style.display = advance ? 'none' : '';
+    $('rowBroker').style.display = (advance || formSection !== 'VEH') ? 'none' : '';
     $('fldMode').style.display   = advance ? 'none' : '';
     $('rowAdvNext').style.display = advance ? 'none' : '';
     $('rowBalance').style.display = advance ? 'none' : '';
@@ -1187,6 +1297,11 @@ function refreshFormSelects(){
   fillKeepValue($('fSite'), db.sites);
   fillKeepValue($('fAgent'), agentNames(), '— none —');
   fillKeepValue($('fBroker'), db.brokers, '— none —');
+  fillKeepValue($('fOwner'), db.owners);
+  // suggestions only — any name can be typed
+  const seen = new Set([...agentNames(), ...db.employees.map(e=>e.name), ...db.owners,
+                        ...db.entries.map(e => e.recvBy).filter(Boolean)]);
+  $('recvList').innerHTML = [...seen].sort().map(n => `<option value="${esc(n)}"></option>`).join('');
   fillKeepValue($('fExpCat'), sectionCats());
   fillKeepValue($('fQuality'), db.qualities);
   fillKeepValue($('fQType'), db.qualityTypes);
@@ -1236,17 +1351,22 @@ $('btnSave').addEventListener('click', () => {
   const inc = ctype==='INCOME';
   const cash = +$('fCash').value||0;
   let adv = +$('fAdvance').value||0;
-  const subject = inc ? $('fVehicle').value : $('fEmployee').value;
-  if(!subject){ toast(inc?'Select a vehicle':'Select employee / vehicle'); return; }
+  const advIn = inc && kind === 'ADV';
+  const subject = advIn ? ($('fOwner').value || 'OWNER') : (inc ? $('fVehicle').value : $('fEmployee').value);
+  if(!subject){ toast(advIn ? 'Add an owner in Manage → Owners' : (inc?'Select a vehicle':'Select employee / vehicle')); return; }
   if(!cash){ toast('Enter the amount'); return; }
-  const advEntry = ctype==='EXPENSE' && isAdvanceCat($('fExpCat').value);
-  if(advEntry) adv = cash;                 // an advance is paid in full when recorded
+  const advEntry = (ctype==='EXPENSE' && isAdvanceCat($('fExpCat').value)) || advIn;
+  if(advEntry) adv = cash;                 // an advance changes hands in full when recorded
   const bal = cash - adv;
   const e = {
     id: editId || Date.now().toString(36),
     site: $('fSite').value, ctype, date: $('fDate').value || today(), time: $('fTime').value || nowTime(),
     subject,
-    info: inc ? 'VEHICLE' : $('fExpCat').value,
+    kind: advIn ? 'ADV' : 'SALE',
+    owner: advIn ? $('fOwner').value : '',
+    vehicle: advIn ? $('fVehicle').value : '',
+    recvBy: advIn ? $('fRecvBy').value.trim() : '',
+    info: advIn ? 'ADVANCE TO OWNER' : (inc ? 'VEHICLE' : $('fExpCat').value),
     agent: $('fAgent').value,
     broker: $('fBroker').value,
     address: inc ? $('fAddress').value.trim() : '',
@@ -1285,10 +1405,14 @@ function mountForm(sec){
   $(sec==='VEH' ? 'vehHost' : 'entryHost').appendChild($('entryForm'));
   fillKeepValue($('fExpCat'), sectionCats());
   agentVehicles();
+  applyVis();
+  if(ctype==='EXPENSE') expSubjects();
   $('btnSave').textContent = sec==='VEH' ? 'Save vehicle entry' : 'Save quarry entry';
 }
 function clearForm(){
   $('fBroker').value='';
+  kind = 'SALE'; setKind('SALE');
+  $('fRecvBy').value='';
   ['fAddress','fRemarks','fQty','fRate','fCash','fAdvance','fNext','fDays','fDayRate','fOtHrs','fOtRate','fWkFrom','fWkTo'].forEach(id => $(id).value='');
   $('fOtAmt').textContent = fmt(0); $('fWageAmt').textContent = fmt(0);
   $('fDate').value = today();
@@ -1315,7 +1439,7 @@ function renderList(){
     (!type || e.ctype===type) &&
     (!st || e.status===st) &&
     (!from || e.date>=from) && (!to || e.date<=to) &&
-    (!q || [e.subject,e.agent,e.broker,e.address,e.info,e.remarks].join(' ').toUpperCase().includes(q))
+    (!q || [e.subject,e.agent,e.broker,e.owner,e.recvBy,e.vehicle,e.address,e.info,e.remarks].join(' ').toUpperCase().includes(q))
   ).sort((a,b) => ((b.date||'')+(b.time||'')).localeCompare((a.date||'')+(a.time||'')));
   if(!rows.length){
     $('entryList').innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-lorry"/></svg><br>No entries yet.<br>Add your first one from the New Entry tab.</div>`;
@@ -1334,7 +1458,7 @@ function entryCard(e){ return `
             <span class="amt">${e.ctype==='INCOME'?'+':'−'} ${fmt(e.amount)}</span>
           </div>
           <div class="meta">
-            ${esc(e.date)}${e.time ? ' ' + fmtTime(e.time) : ''} · ${esc(e.site)}${e.info && (e.ctype==='EXPENSE' || e.info!=='VEHICLE') ? ' · '+esc(e.info) : ''}${e.agent ? ' · Agent: '+esc(e.agent) : ''}${e.broker ? ' · Broker: '+esc(e.broker) : ''}${e.address ? ' · '+esc(e.address) : ''}${e.note ? ' · '+esc(e.note) : ''}${e.remarks ? ' · '+esc(e.remarks) : ''}${e.quality ? ' · '+esc(e.quality) : ''}${e.qtype ? ' ('+esc(e.qtype)+')' : ''}${e.qty ? ` · ${e.qty} × ${e.rate}` : ''}${e.days ? ` · ${e.days} days × ${e.dayRate}` : ''}${e.otAmt ? ` · OT ${e.otHrs}h × ${e.otRate} = ${fmt(e.otAmt)}` : ''}${e.wkFrom ? ` · week ${esc(e.wkFrom)} to ${esc(e.wkTo)}` : ''}${e.mode ? ' · '+esc(e.mode) : ''}
+            ${esc(e.date)}${e.time ? ' ' + fmtTime(e.time) : ''} · ${esc(e.site)}${e.info && (e.ctype==='EXPENSE' || e.info!=='VEHICLE') ? ' · '+esc(e.info) : ''}${e.vehicle ? ' · '+esc(e.vehicle) : ''}${e.recvBy ? ' · recd by '+esc(e.recvBy) : ''}${e.agent ? ' · Agent: '+esc(e.agent) : ''}${e.broker ? ' · Broker: '+esc(e.broker) : ''}${e.address ? ' · '+esc(e.address) : ''}${e.note ? ' · '+esc(e.note) : ''}${e.remarks ? ' · '+esc(e.remarks) : ''}${e.quality ? ' · '+esc(e.quality) : ''}${e.qtype ? ' ('+esc(e.qtype)+')' : ''}${e.qty ? ` · ${e.qty} × ${e.rate}` : ''}${e.days ? ` · ${e.days} days × ${e.dayRate}` : ''}${e.otAmt ? ` · OT ${e.otHrs}h × ${e.otRate} = ${fmt(e.otAmt)}` : ''}${e.wkFrom ? ` · week ${esc(e.wkFrom)} to ${esc(e.wkTo)}` : ''}${e.mode ? ' · '+esc(e.mode) : ''}
           </div>
           <div class="tags">
             <span class="tag ${e.status==='PENDING'?'pending':'closed'}">${e.status}</span>
@@ -1367,7 +1491,9 @@ function editEntry(id){
   refreshFormSelects();
   $('fSite').value=e.site; $('fDate').value=e.date; $('fTime').value=e.time||'';
   $('fAgent').value=e.agent||''; $('fBroker').value=e.broker||''; agentVehicles();
-  if(e.ctype==='INCOME'){ $('fVehicle').value=e.subject; $('fAddress').value=e.address||''; }
+  setKind(e.kind === 'ADV' ? 'ADV' : 'SALE');
+  if(e.kind === 'ADV'){ $('fOwner').value=e.owner||''; $('fRecvBy').value=e.recvBy||''; if(e.vehicle) $('fVehicle').value=e.vehicle; }
+  if(e.ctype==='INCOME' && e.kind !== 'ADV'){ $('fVehicle').value=e.subject; $('fAddress').value=e.address||''; }
   else {
     if(e.info && ![...$('fExpCat').options].some(o=>o.value===e.info)) $('fExpCat').insertAdjacentHTML('beforeend', `<option>${esc(e.info)}</option>`);
     $('fExpCat').value=e.info; expSubjects();
@@ -1407,11 +1533,12 @@ function renderDash(){
   const site=$('dashSite').value, mon=$('dashMonth').value;
   const from=$('dFrom').value, to=$('dTo').value;
   const rows = db.entries.filter(e => (!site||e.site===site) && (!mon||(e.date||'').startsWith(mon)) && (!from||e.date>=from) && (!to||e.date<=to));
-  const L = () => ({i:0, o:0, r:0, p:0, adv:0});
+  const L = () => ({i:0, o:0, r:0, p:0, adv:0, advIn:0});
   const q = L(), v = L();
   rows.forEach(e => {
     const t = e.src==='VEH' ? v : q;
-    if(e.ctype==='INCOME'){ t.i += e.amount; if(e.status==='PENDING') t.r += e.balance; }
+    if(isAdvIn(e)) { t.advIn += e.amount; }                  // advance received, not earned income
+    else if(e.ctype==='INCOME'){ t.i += e.amount; if(e.status==='PENDING') t.r += e.balance; }
     else if(isAdvancePay(e)) t.adv += e.amount;              // advance, not an expense
     else { t.o += e.amount; if(e.status==='PENDING') t.p += e.balance; }
   });
@@ -1422,6 +1549,7 @@ function renderDash(){
   $('dReceivable').textContent = fmt(q.r);
   $('dPayable').textContent = fmt(q.p);
   $('dAdvance').textContent = fmt(q.adv);
+  $('dAdvIn').textContent = fmt(q.advIn);
   // Vehicle ledger
   $('vIn').textContent = fmt(v.i);
   $('vOut').textContent = fmt(v.o);
@@ -1516,7 +1644,8 @@ const RCFG = {
   rs: {title:'Site report', group:'site',  mode:'both'},
   ri: {title:'Income report', group:'subject', mode:'inc'},
   re: {title:'Expense report', group:'info', mode:'exp'},
-  rw: {title:'Salary report', group:'subject', mode:'sal'}
+  rw: {title:'Salary report', group:'subject', mode:'sal'},
+  ra: {title:'Advance to owner', group:'owner', mode:'advin'}
 };
 const RGROUPS = {
   ri: [['subject','Vehicle'],['agent','Agent'],['broker','Broker'],['quality','Material'],['qtype','Quality type'],['site','Site'],['date','Date']],
@@ -1543,6 +1672,7 @@ function rRows(p){
   rFill(p);
   const cfg = RCFG[p];
   const from = $(p+'From').value, to = $(p+'To').value;
+  if(p==='ra'){ fillKeepValue($('raOwner'), db.owners, 'All owners'); fillKeepValue($('raAgent'), agentNames(), 'All agents'); }
   const site = $(p+'Site') ? $(p+'Site').value : '';
   const src  = $(p+'Src')  ? $(p+'Src').value  : '';
   const emp  = $(p+'Emp')  ? $(p+'Emp').value  : '';
@@ -1553,6 +1683,14 @@ function rRows(p){
     if(src && (src==='VEH' ? e.src!=='VEH' : e.src==='VEH')) return false;
     if(cfg.mode==='inc' && e.ctype!=='INCOME') return false;
     if(cfg.mode==='exp' && e.ctype!=='EXPENSE') return false;
+    if(cfg.mode==='advin'){
+      if(!isAdvIn(e)) return false;
+      const ow = $('raOwner').value, ag = $('raAgent').value;
+      if(ow && e.owner !== ow) return false;
+      if(ag && e.agent !== ag) return false;
+      return true;
+    }
+    if(isAdvIn(e) && cfg.mode !== 'advin') return false;   // advance has its own report
     if(cfg.mode==='sal'){
       if(!isSalary(e)) return false;
       if(emp && e.subject !== emp) return false;
@@ -1561,9 +1699,10 @@ function rRows(p){
   }).sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
 }
 function rTotals(p, rows){
-  const t = {inc:0, exp:0, advPay:0, got:0, paid:0, rec:0, pay:0, wage:0, ot:0, adv:0};
+  const t = {inc:0, exp:0, advPay:0, advIn:0, got:0, paid:0, rec:0, pay:0, wage:0, ot:0, adv:0};
   rows.forEach(e => {
-    if(e.ctype==='INCOME'){
+    if(isAdvIn(e)){ t.advIn += e.amount||0; }
+    else if(e.ctype==='INCOME'){
       t.inc += e.amount||0; t.got += e.advance||0;
       if(e.status==='PENDING') t.rec += e.balance||0;
     } else if(isAdvancePay(e) && p!=='rw'){
@@ -1612,9 +1751,13 @@ function renderReportPage(p){
   if(p==='rs'){
     S('rsIn', fmt(t.inc)); S('rsOut', fmt(t.exp)); S('rsNet', sfmt(t.net));
     S('rsRec', fmt(t.rec)); S('rsPay', fmt(t.pay)); S('rsAdv', fmt(t.advPay));
+    const siteSel = $('rsSite').value;
+    const cap = siteSel ? siteInvested(siteSel) : db.sites.reduce((s,x)=>s+siteInvested(x),0);
+    S('rsCap', fmt(cap)); S('rsRoi', sfmt(t.net - cap));
   }
   if(p==='ri'){ S('riIn', fmt(t.inc)); S('riGot', fmt(t.got)); S('riDue', fmt(t.rec)); }
   if(p==='re'){ S('reOut', fmt(t.exp)); S('rePaid', fmt(t.paid)); S('reDue', fmt(t.pay)); S('reAdv', fmt(t.advPay)); }
+  if(p==='ra'){ S('raTotal', fmt(t.advIn)); S('raCount', String(rows.length)); }
   if(p==='rw'){
     S('rwWage', fmt(t.wage)); S('rwOt', fmt(t.ot)); S('rwAdv', '− ' + fmt(t.adv));
     S('rwPaid', fmt(t.wpaid)); S('rwDue', sfmt(t.due));
@@ -1622,24 +1765,27 @@ function renderReportPage(p){
   const by = rGroup(p, rows);
   const keys = Object.keys(by).sort((a,b) => {
     const x = rTotals(p, by[a]), y = rTotals(p, by[b]);
-    const val = o => p==='rw' ? o.due : (p==='re' ? o.exp : (p==='ri' ? o.inc : o.net));
+    const val = o => p==='ra' ? o.advIn : (p==='rw' ? o.due : (p==='re' ? o.exp : (p==='ri' ? o.inc : o.net)));
     return val(y) - val(x);
   });
   if(!rows.length){
     $(p+'Body').innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><use href="#${p==='rw'?'i-person':'i-chart'}"/></svg><br>No entries for this selection.</div>`;
     return;
   }
-  const gi = p==='rw' ? 'i-person' : (p==='re' ? 'i-fuel' : (p==='rs' ? 'i-land' : 'i-lorry'));
+  const gi = p==='ra' ? 'i-cash' : (p==='rw' ? 'i-person' : (p==='re' ? 'i-fuel' : (p==='rs' ? 'i-land' : 'i-lorry')));
   $(p+'Body').innerHTML = keys.map(k => {
     const g = rTotals(p, by[k]);
     let rows_html = '', head;
     if(p==='rs'){
       head = sfmt(g.net);
+      const capK = siteInvested(k);
       rows_html = `<div class="gr"><span class="k">Income</span><span class="v g">${fmt(g.inc)}</span></div>
         <div class="gr"><span class="k">Expense</span><span class="v r">${fmt(g.exp)}</span></div>
         <div class="gr tot"><span class="k">Net</span><span class="v ${g.net>=0?'g':'r'}">${sfmt(g.net)}</span></div>
         <div class="gr"><span class="k">To collect</span><span class="v">${fmt(g.rec)}</span></div>
-        <div class="gr"><span class="k">To pay</span><span class="v">${fmt(g.pay)}</span></div>`;
+        <div class="gr"><span class="k">To pay</span><span class="v">${fmt(g.pay)}</span></div>` +
+        (capK ? `<div class="gr"><span class="k">Capital invested</span><span class="v">${fmt(capK)}</span></div>
+        <div class="gr tot"><span class="k">Net after capital</span><span class="v ${g.net-capK>=0?'g':'r'}">${sfmt(g.net-capK)}</span></div>` : '');
     } else if(p==='ri'){
       head = fmt(g.inc);
       rows_html = `<div class="gr"><span class="k">Entries</span><span class="v">${by[k].length}</span></div>
@@ -1650,6 +1796,10 @@ function renderReportPage(p){
       rows_html = `<div class="gr"><span class="k">Entries</span><span class="v">${by[k].length}</span></div>
         <div class="gr"><span class="k">Paid</span><span class="v">${fmt(g.paid)}</span></div>
         <div class="gr tot"><span class="k">To pay</span><span class="v ${g.pay?'r':''}">${fmt(g.pay)}</span></div>`;
+    } else if(p==='ra'){
+      head = fmt(g.advIn);
+      rows_html = `<div class="gr"><span class="k">Payments</span><span class="v">${by[k].length}</span></div>
+        <div class="gr tot"><span class="k">Total paid</span><span class="v">${fmt(g.advIn)}</span></div>`;
     } else {
       head = sfmt(g.due);
       rows_html = `<div class="gr"><span class="k">Wages earned</span><span class="v">${fmt(g.wage)}</span></div>
@@ -1661,8 +1811,8 @@ function renderReportPage(p){
     return `<div class="grp num"><div class="gh"><span class="gi">${icon(gi)}</span><span class="gt">${esc(k)}</span><span class="gn ${head.startsWith('−')?'r':''}">${head}</span></div><div class="gb">${rows_html}</div></div>`;
   }).join('');
 }
-['rs','ri','re','rw'].forEach(p => {
-  ['From','To','Site','Src','Emp','Group'].forEach(sfx => {
+['rs','ri','re','rw','ra'].forEach(p => {
+  ['From','To','Site','Src','Emp','Group','Owner','Agent'].forEach(sfx => {
     const el = $(p+sfx);
     if(el) el.addEventListener('change', () => {
       if(sfx==='Group') rGroupBy[p] = el.value;
@@ -1673,7 +1823,7 @@ function renderReportPage(p){
 function rCsv(p){
   const rows = rRows(p);
   if(!rows.length){ toast('Nothing to export'); return; }
-  csvDownload(rows, `ptbrothers-${p==='rs'?'site':p==='ri'?'income':p==='re'?'expense':'salary'}-${$(p+'From').value||'start'}_to_${$(p+'To').value||today()}.csv`);
+  csvDownload(rows, `ptbrothers-${p==='rs'?'site':p==='ri'?'income':p==='re'?'expense':p==='ra'?'advance-to-owner':'salary'}-${$(p+'From').value||'start'}_to_${$(p+'To').value||today()}.csv`);
   toast('CSV downloaded');
 }
 function rPdf(p){
@@ -1689,13 +1839,21 @@ function rHtml(p, rows){
   const site = $(p+'Site') && $(p+'Site').value ? $(p+'Site').value : 'All sites';
   const src  = $(p+'Src') ? ($(p+'Src').value==='VEH' ? 'Vehicle ledger' : ($(p+'Src').value==='Q' ? 'Quarry ledger' : 'Quarry + Vehicle')) : 'Quarry + Vehicle';
   const emp  = $(p+'Emp') && $(p+'Emp').value ? $(p+'Emp').value : 'All employees';
-  const scope = p==='rw' ? emp : `${site} · ${src}`;
+  const scope = p==='ra'
+    ? `${$('raOwner').value || 'All owners'} · ${$('raAgent').value || 'All agents'}`
+    : (p==='rw' ? emp : `${site} · ${src}`);
   const by = rGroup(p, rows);
   const keys = Object.keys(by).sort();
-  const cols = p==='rw'
+  const cols = p==='ra'
+    ? ['Date','Vehicle','Paid to (owner)','Paid by (agent)','Received by','Mode','Remarks','Amount','']
+    : p==='rw'
     ? ['Date','Period','Days','Rate','Wage','OT','Amount','Paid','Balance']
     : ['Date','Site','Vehicle / name','Quality type','Material / item','Rate','Qty','Income','Expense'];
-  const line = e => p==='rw'
+  const line = e => p==='ra'
+    ? `<tr><td>${esc(e.date)}</td><td>${esc(e.vehicle||'')}</td><td>${esc(e.owner||'')}</td><td>${esc(e.agent||'')}</td>
+        <td>${esc(e.recvBy||'')}</td><td>${esc(e.mode||'')}</td>
+        <td>${esc(e.remarks||'')}</td><td class="n b">${money(e.amount)}</td><td></td></tr>`
+    : p==='rw'
     ? `<tr><td>${esc(e.date)}</td><td>${e.wkFrom?esc(e.wkFrom)+' – '+esc(e.wkTo):(esc(e.info||''))}</td>
         <td class="n">${e.days||''}</td><td class="n">${e.dayRate||''}</td><td class="n">${e.basic?money(e.basic):''}</td>
         <td class="n">${e.otAmt?money(e.otAmt):''}</td><td class="n b">${money(e.amount)}</td>
@@ -1708,7 +1866,9 @@ function rHtml(p, rows){
     const g = rTotals(p, by[k]);
     body += `<tr class="grp"><td colspan="${cols.length}">${esc(k)}</td></tr>`;
     body += by[k].map(line).join('');
-    if(p==='rw'){
+    if(p==='ra'){
+      body += `<tr class="sub net"><td colspan="7">Total — ${esc(k)}</td><td class="n">${money(g.advIn)}</td><td></td></tr>`;
+    } else if(p==='rw'){
       body += `<tr class="sub"><td colspan="6">Subtotal — ${esc(k)}</td><td class="n">${money(g.earned)}</td><td class="n">${money(g.paid)}</td><td class="n">${sg(g.due)}</td></tr>`;
     } else if(p==='rs'){
       body += `<tr class="sub"><td colspan="7">Subtotal — ${esc(k)}</td><td class="n">${money(g.inc)}</td><td class="n r">${money(g.exp)}</td></tr>`;
@@ -1718,7 +1878,10 @@ function rHtml(p, rows){
       body += `<tr class="sub net"><td colspan="8">Total — ${esc(k)}</td><td class="n">${money(v)}</td></tr>`;
     }
   });
-  const foot = p==='rw'
+  const foot = p==='ra'
+    ? `<tr class="first"><td colspan="7">TOTAL ADVANCE PAID TO OWNER</td><td class="n">${money(t.advIn)}</td><td></td></tr>
+       <tr class="grand"><td colspan="7">${rows.length} payment${rows.length===1?'':'s'}</td><td class="n">${money(t.advIn)}</td><td></td></tr>`
+    : p==='rw'
     ? `<tr class="first"><td colspan="${cols.length-1}">WAGES EARNED (incl. overtime)</td><td class="n">${money(t.earned)}</td></tr>
        <tr><td colspan="${cols.length-1}">LESS: ADVANCE PAID</td><td class="n r">− ${money(t.adv)}</td></tr>
        <tr><td colspan="${cols.length-1}">LESS: PAID AGAINST WAGES</td><td class="n r">− ${money(t.wpaid)}</td></tr>
@@ -1780,6 +1943,7 @@ function renderMenu(){
   $('cQual').textContent = db.qualities.length;
   $('cMach').textContent = db.machines.length;
   $('cBrokers').textContent = db.brokers.length;
+  $('cOwners').textContent = db.owners.length;
 }
 function renderManage(){
   const li = (ic, label, sub, onDel, list, raw) => {
@@ -1794,16 +1958,74 @@ function renderManage(){
       : `<button onclick="${onDel}">Remove</button>`;
     return `<li class="${owners.length?'lock':''}"><span class="lic">${icon(ic)}</span><span class="nm">${label}${badge}${sub?`<div class="sub">${sub}</div>`:''}</span>${btn}</li>`;
   };
-  $('mSites').innerHTML = db.sites.map((s,i)=>li('i-land',esc(s),'',`delMaster('sites',${i})`, 'sites', s)).join('');
+  $('mSites').innerHTML = db.sites.map((s,i)=>{
+    const t = siteInvested(s);
+    return `<li><span class="lic" onclick="openSite(${i})">${icon('i-land')}</span>` +
+      `<span class="nm" onclick="openSite(${i})">${esc(s)}${useCount('sites',s)?`<span class="use">${useCount('sites',s)} used</span>`:''}` +
+      `<div class="sub">${t ? 'Invested '+fmt(t)+' — tap to edit' : 'No capital recorded — tap to add'}</div></span>` +
+      `<button onclick="delMaster('sites',${i})">Remove</button></li>`;
+  }).join('');
   $('mVehicles').innerHTML = db.vehicles.map((s,i)=>li('i-lorry',esc(s),'',`delMaster('vehicles',${i})`, 'vehicles', s)).join('');
   $('mAgents').innerHTML = db.agents.map((a,i)=>
     `<li><span class="lic" onclick="openAgent(${i})">${icon('i-person')}</span><span class="nm" onclick="openAgent(${i})">${esc(a.name)}${useCount('agents',a.name)?`<span class="use">${useCount('agents',a.name)} used</span>`:''}${(a.vehicles||[]).length?`<span class="use map">${a.vehicles.length} vehicle(s)</span>`:''}<div class="sub">${a.vehicles && a.vehicles.length ? esc(a.vehicles.join(', ')) : 'No vehicles assigned — tap to add'}</div></span><button onclick="delMaster('agents',${i})">Remove</button></li>`).join('');
   $('mCats').innerHTML = db.expenseCats.map((s,i)=>li({FUEL:'i-fuel',SALARY:'i-wallet','AD PAY':'i-cash'}[s]||'i-cash',esc(s),'',`delMaster('expenseCats',${i})`, 'expenseCats', s)).join('');
+  $('mOwners').innerHTML = db.owners.map((s,i)=>li('i-cash',esc(s),'',`delMaster('owners',${i})`, 'owners', s)).join('');
   $('mBrokers').innerHTML = db.brokers.map((s,i)=>li('i-person',esc(s),'',`delMaster('brokers',${i})`, 'brokers', s)).join('');
   $('mMach').innerHTML = db.machines.map((s,i)=>li('i-exc',esc(s),'',`delMaster('machines',${i})`, 'machines', s)).join('');
   $('mQType').innerHTML = db.qualityTypes.map((s,i)=>li('i-chart',esc(s),'',`delMaster('qualityTypes',${i})`, 'qualityTypes', s)).join('');
   $('mQual').innerHTML = db.qualities.map((s,i)=>li('i-land',esc(s),'',`delMaster('qualities',${i})`, 'qualities', s)).join('');
   $('mEmployees').innerHTML = db.employees.map((e,i)=>li('i-person',esc(e.name), esc([e.type,e.contact,e.dayRate?('₹'+e.dayRate+'/day'):'',e.otRate?('OT ₹'+e.otRate+'/hr'):''].filter(Boolean).join(' · ')), `delMaster('employees',${i})`, 'employees', e.name)).join('');
+}
+let stName = null;
+function capOf(site){
+  const c = db.capital[site];
+  return (c && typeof c === 'object') ? c : {amount:0, date:'', note:'', more:[]};
+}
+function siteInvested(site){
+  const c = capOf(site);
+  return (+c.amount||0) + (c.more||[]).reduce((s,m)=>s+(+m.amount||0),0);
+}
+function openSite(i){ stName = db.sites[i]; showPage('m-site'); }
+function renderSite(){
+  if(!stName || !db.sites.includes(stName)){ showPage('m-sites'); return; }
+  const c = capOf(stName);
+  const more = (c.more||[]).reduce((s,m)=>s+(+m.amount||0),0);
+  $('stTitle').innerHTML = `${esc(stName)} ${icon('i-land')}`;
+  $('stCapVal').textContent = fmt(c.amount||0);
+  $('stMoreVal').textContent = fmt(more);
+  $('stTotVal').textContent = fmt((+c.amount||0) + more);
+  $('stCapAmt').value = c.amount || '';
+  $('stCapDate').value = c.date || '';
+  $('stCapNote').value = c.note || '';
+  if(!$('stAddDate').value) $('stAddDate').value = today();
+  $('stList').innerHTML = (c.more||[]).length
+    ? c.more.map((m,i) => `<li><span class="lic">${icon('i-cash')}</span><span class="nm">${fmt(m.amount)}<div class="sub">${esc(m.date||'')}${m.note?' · '+esc(m.note):''}</div></span><button onclick="delInvestment(${i})">Remove</button></li>`).join('')
+    : emptyMini('No further investment yet');
+}
+function saveCapital(){
+  if(!stName) return;
+  const c = capOf(stName);
+  db.capital[stName] = {amount:+$('stCapAmt').value||0, date:$('stCapDate').value, note:$('stCapNote').value.trim(), more:c.more||[]};
+  save(); renderSite(); renderManage(); toast('Opening capital saved');
+}
+function addInvestment(){
+  if(!stName) return;
+  const amt = +$('stAddAmt').value||0;
+  if(!amt){ toast('Enter the amount'); return; }
+  const c = capOf(stName);
+  c.more = c.more || [];
+  c.more.push({amount:amt, date:$('stAddDate').value || today(), note:$('stAddNote').value.trim()});
+  c.more.sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  db.capital[stName] = c;
+  save();
+  $('stAddAmt').value=''; $('stAddNote').value=''; $('stAddDate').value = today();
+  renderSite(); renderManage(); toast('Investment added');
+}
+function delInvestment(i){
+  const c = capOf(stName);
+  if(!c.more || !c.more[i]) return;
+  if(!confirm(`Remove this investment of ${fmt(c.more[i].amount)}?`)) return;
+  c.more.splice(i,1); db.capital[stName] = c; save(); renderSite(); renderManage();
 }
 let agIdx = null;
 function openAgent(i){ agIdx = i; showPage('m-agent'); }
@@ -1859,7 +2081,7 @@ function addEmployee(){
 }
 const MFIELD = {
   sites:'site', vehicles:'subject', employees:'subject', machines:'subject',
-  agents:'agent', brokers:'broker', expenseCats:'info', qualities:'quality', qualityTypes:'qtype'
+  agents:'agent', brokers:'broker', owners:'owner', expenseCats:'info', qualities:'quality', qualityTypes:'qtype'
 };
 function mName(list, item){ return list==='employees' ? item.name : (list==='agents' ? item.name : item); }
 // how many saved entries use this master value
@@ -1946,6 +2168,7 @@ function delSite(i){
   if(pin === null) return;
   if(pin !== (db.pin || '1234')){ toast('Wrong password — nothing deleted'); return; }
   db.entries = db.entries.filter(e => e.site !== site);
+  delete db.capital[site];
   db.sites.splice(i, 1);
   save(); renderManage(); renderMenu();
   toast(`Deleted ${site} and ${n} entr${n===1?'y':'ies'}`);
@@ -2086,21 +2309,23 @@ function blRows(){
     .sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
 }
 function blTotals(rows){
-  let inc=0, exp=0, expPaid=0, advPay=0, got=0;
+  let inc=0, exp=0, expPaid=0, advPay=0, advIn=0, got=0;
   rows.forEach(e => {
-    if(e.ctype==='INCOME'){ inc += e.amount||0; got += e.advance||0; }
+    if(isAdvIn(e)) { advIn += e.amount||0; }               // advance the agent paid to the owner
+    else if(e.ctype==='INCOME'){ inc += e.amount||0; got += e.advance||0; }
     else if(isAdvancePay(e)) advPay += e.advance||0;       // advance the agent actually handed over
     else if(e.status==='CLOSED') expPaid += e.amount||0;   // already settled - not deducted
     else exp += e.amount||0;                               // still owed to the agent
   });
   const net = inc - exp - advPay;                          // advance paid by the agent comes off
-  return {inc, exp, expPaid, advPay, net, got, due: net - got};
+  return {inc, exp, expPaid, advPay, advIn, net, got, due: net - got - advIn};
 }
 function renderBill(){
   const rows = blRows(), t = blTotals(rows);
   $('blIn').textContent = fmt(t.inc);
   $('blOut').textContent = '− ' + fmt(t.exp);
   $('blAdv').textContent = '− ' + fmt(t.advPay);
+  $('blAdvIn').textContent = '− ' + fmt(t.advIn);
   $('blPaidExp').textContent = fmt(t.expPaid);
   $('blNet').textContent = sfmt(t.net);
   $('blGot').textContent = fmt(t.got);
@@ -2134,32 +2359,35 @@ function blHtml(rows){
   const sg = n => (n<0?'− ':'') + money(Math.abs(n));
 
   // group by vehicle across both ledgers; unlinked entries go last
-  const byVeh = {}, other = [];
+  const byVeh = {}, other = [], advInRows = [];
   rows.forEach(e => {
-    if(db.vehicles.includes(e.subject)) (byVeh[e.subject] = byVeh[e.subject] || []).push(e);
+    if(isAdvIn(e)) advInRows.push(e);
+    else if(db.vehicles.includes(e.subject)) (byVeh[e.subject] = byVeh[e.subject] || []).push(e);
     else other.push(e);
   });
   const sum = list => {
-    let i=0,o=0,paid=0,adv=0,got=0;
+    let i=0,o=0,paid=0,adv=0,advIn=0,got=0;
     list.forEach(e => {
-      if(e.ctype==='INCOME'){ i+=e.amount||0; got+=e.advance||0; }
+      if(isAdvIn(e)) advIn+=e.amount||0;
+      else if(e.ctype==='INCOME'){ i+=e.amount||0; got+=e.advance||0; }
       else if(isAdvancePay(e)) adv+=e.advance||0;
       else if(e.status==='CLOSED') paid+=e.amount||0;
       else o+=e.amount||0;
     });
-    return {i,o,paid,adv,net:i-o-adv,got};
+    return {i,o,paid,adv,advIn,net:i-o-adv,got};
   };
   const paidTag = '<span class="pd">paid</span>';
   const advTag  = '<span class="ad">advance</span>';
   const line = e => {
+    const advI = isAdvIn(e);
     const adv = isAdvancePay(e);
     const closedExp = e.ctype==='EXPENSE' && !adv && e.status==='CLOSED';
     void closedExp;
     const who = [e.broker ? 'Broker: '+e.broker : '', e.address || ''].filter(Boolean).join(' · ');
     return `<tr class="${closedExp?'done':''}">
       <td>${esc(e.date)}</td>
-      <td>${esc(e.quality||e.info||'')}${e.qtype?`<span class="q"> ${esc(e.qtype)}</span>`:''}${closedExp?paidTag:''}${adv?advTag:''}</td>
-      <td class="bk">${esc(who)}</td>
+      <td>${esc(e.quality||e.info||'')}${e.qtype?`<span class="q"> ${esc(e.qtype)}</span>`:''}${closedExp?paidTag:''}${adv||advI?advTag:''}</td>
+      <td class="bk">${advI ? esc([e.vehicle, e.owner, e.recvBy?('recd by '+e.recvBy):'', e.mode].filter(Boolean).join(' · ')) : esc(who)}</td>
       <td class="n">${e.qty!=null?e.qty:''}</td>
       <td class="n">${e.rate!=null?e.rate:''}</td>
       <td class="n">${e.ctype==='INCOME'?money(e.amount):''}</td>
@@ -2167,10 +2395,10 @@ function blHtml(rows){
     </tr>`;
   };
 
-  let body = '', T = {i:0,o:0,paid:0,adv:0,got:0};
+  let body = '', T = {i:0,o:0,paid:0,adv:0,advIn:0,got:0};
   const block = (name, list) => {
     const g = sum(list);
-    T.i += g.i; T.o += g.o; T.paid += g.paid; T.adv += g.adv; T.got += g.got;
+    T.i += g.i; T.o += g.o; T.paid += g.paid; T.adv += g.adv; T.advIn += g.advIn; T.got += g.got;
     body += `<tr class="veh"><td colspan="5">${esc(name)}</td><td class="n">${g.i?money(g.i):''}</td><td class="n r">${g.o?money(g.o):''}</td></tr>`;
     body += list.map(line).join('');
     const notes = [];
@@ -2180,8 +2408,9 @@ function blHtml(rows){
   };
   Object.keys(byVeh).sort().forEach(v => block(v, byVeh[v]));
   if(other.length) block(`Expense made by ${agent}`, other);
+  if(advInRows.length) block(`Advance paid to owner by ${agent}`, advInRows);
 
-  const grand = T.i - T.o - T.adv, due = grand - T.got;
+  const grand = T.i - T.o - T.adv, due = grand - T.got - T.advIn;
   const fname = `${agent} - bill - ${from==='—'?'all':from} to ${to}`.replace(/[\\/:*?"<>|]/g,'-');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fname)}</title><style>
     @page{size:A4;margin:14mm}
@@ -2244,6 +2473,7 @@ function blHtml(rows){
       ${T.paid ? `<div class="muted"><span>Expenses already paid (not deducted)</span><span>${money(T.paid)}</span></div>` : ''}
       ${T.adv ? `<div><span>Less: advance paid by agent</span><span class="r">− ${money(T.adv)}</span></div>` : ''}
       <div class="net"><span>NET PAYABLE</span><span>${sg(grand)}</span></div>
+      ${T.advIn ? `<div><span>Less: advance paid to owner</span><span class="r">− ${money(T.advIn)}</span></div>` : ''}
       <div class="sep"><span>Already received</span><span>${money(T.got)}</span></div>
       <div class="due"><span>BALANCE DUE</span><span>${sg(due)}</span></div>
     </div></div>
@@ -2344,8 +2574,8 @@ function rpExport(){
   toast('Report downloaded');
 }
 function csvDownload(list, name){
-  const head = ['SECTION','SITE','TYPE','DATE','TIME','EMPLOY/VEHICLE','INFO','AGENT','BROKER','ADDRESS','MATERIAL','QUALITY TYPE','WEEK FROM','WEEK TO','DAYS','DAY RATE','WAGE','OT HOURS','OT RATE','OT AMOUNT','QTY','RATE','AMOUNT','PAID','BALANCE','MODE','NEXT PAYMENT','STATUS','NOTE','REMARKS'];
-  const rows = list.map(e => [e.src==='VEH'?'VEHICLE':'QUARRY',e.site,e.ctype,e.date,e.time,e.subject,e.info,e.agent,e.broker,e.address,e.quality,e.qtype,e.wkFrom,e.wkTo,e.days,e.dayRate,e.basic,e.otHrs,e.otRate,e.otAmt,e.qty,e.rate,e.amount,e.advance,e.balance,e.mode,e.next,e.status,e.note,e.remarks]
+  const head = ['SECTION','SITE','TYPE','DATE','TIME','EMPLOY/VEHICLE','INFO','AGENT','BROKER','OWNER','RECEIVED BY','ADV VEHICLE','ADDRESS','MATERIAL','QUALITY TYPE','WEEK FROM','WEEK TO','DAYS','DAY RATE','WAGE','OT HOURS','OT RATE','OT AMOUNT','QTY','RATE','AMOUNT','PAID','BALANCE','MODE','NEXT PAYMENT','STATUS','NOTE','REMARKS'];
+  const rows = list.map(e => [e.src==='VEH'?'VEHICLE':'QUARRY',e.site,e.ctype,e.date,e.time,e.subject,e.info,e.agent,e.broker,e.owner,e.recvBy,e.vehicle,e.address,e.quality,e.qtype,e.wkFrom,e.wkTo,e.days,e.dayRate,e.basic,e.otHrs,e.otRate,e.otAmt,e.qty,e.rate,e.amount,e.advance,e.balance,e.mode,e.next,e.status,e.note,e.remarks]
     .map(v => `"${String(v??'').replace(/"/g,'""')}"`).join(','));
   download(name, [head.join(','),...rows].join('\n'), 'text/csv');
 }

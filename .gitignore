@@ -1,0 +1,16 @@
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+
+# Vercel
+.vercel
+
+# Local backups exported from the app
+*-backup-*.json
+*-entries-*.csv
+*-bill-*.csv
+*-report-*.csv
