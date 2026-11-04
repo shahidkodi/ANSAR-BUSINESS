@@ -932,6 +932,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
   <div class="backbar"><button onclick="showPage('manage')">‹ Manage</button><span class="ttl">Expense categories <svg class="ic"><use href="#i-cash"/></svg></span></div>
   <div class="card">
     <ul class="mlist" id="mCats"></ul>
+    <p class="hint" style="margin-top:0">Add as many as you need. Tap a category to choose where it appears and which fields its entry form shows.</p>
     <div class="addrow"><input id="addCat" placeholder="e.g. INSURANCE"><button class="btn" onclick="addMaster('expenseCats','addCat')">Add</button></div>
     <div class="delall"><button class="btn" onclick="delAll('expenseCats','Categories')">Delete all unused categories</button></div>
   </div>
@@ -976,6 +977,42 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
     </div>
     <div class="field"><label for="stAddNote">Note</label><input id="stAddNote"></div>
     <button class="btn" onclick="addInvestment()">Add investment</button>
+  </div>
+</div>
+
+<div class="page" id="page-m-cat">
+  <div class="backbar"><button onclick="showPage('m-cats')">‹ Categories</button><span class="ttl" id="ctTitle">Category <svg class="ic"><use href="#i-cash"/></svg></span></div>
+  <div class="card">
+    <div class="field"><label for="ctName">Name</label><input id="ctName"></div>
+
+    <div class="field"><label for="ctSection">Show in</label>
+      <select id="ctSection">
+        <option value="ALL">Quarry + Vehicle</option>
+        <option value="Q">Quarry only</option>
+        <option value="VEH">Vehicle only</option>
+      </select>
+    </div>
+
+    <div class="field"><label for="ctList">Name list to show</label>
+      <select id="ctList">
+        <option value="ALL">Employee / Vehicle / Machine</option>
+        <option value="EMP">Employees only</option>
+        <option value="VEH">Vehicles only</option>
+        <option value="MACH">Machines only</option>
+      </select>
+    </div>
+
+    <div class="field"><label for="ctForm">Entry form</label>
+      <select id="ctForm">
+        <option value="PLAIN">Simple — just the amount</option>
+        <option value="WAGE">Wage — days, daily rate, overtime</option>
+        <option value="ADVANCE">Advance — employee, week, amount</option>
+        <option value="MATERIAL">Material — quality, qty × rate</option>
+      </select>
+    </div>
+
+    <button class="btn" onclick="saveCat()">Save category</button>
+    <p class="hint">These settings decide where the category appears and which fields the entry form shows. Nothing is guessed from the name, so you can call a category anything you like.</p>
   </div>
 </div>
 
@@ -1058,7 +1095,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 
 <script>
 /* ================= DATA ================= */
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v46';
 const KEY = 'ansar_db_v1';
 const seed = {
   sites: ['KONDOTTY', 'PALLIKKAL'],
@@ -1073,7 +1110,18 @@ const seed = {
   brokers: [],
   owners: ['OWNER'],
   capital: {},
-  expenseCats: ['QUARRY CASH','VEHICLE','VEHICLE FUEL','VEHICLE REPAIR','MACHINE FUEL','MACHINE REPAIR','SALARY','ADVANCE SALARY','ADVANCE PAY','OTHER'],
+  expenseCats: [
+    {name:'QUARRY CASH',    section:'VEH', list:'VEH',  form:'MATERIAL'},
+    {name:'VEHICLE',        section:'VEH', list:'VEH',  form:'MATERIAL'},
+    {name:'VEHICLE FUEL',   section:'VEH', list:'VEH',  form:'PLAIN'},
+    {name:'VEHICLE REPAIR', section:'VEH', list:'VEH',  form:'PLAIN'},
+    {name:'MACHINE FUEL',   section:'Q',   list:'MACH', form:'PLAIN'},
+    {name:'MACHINE REPAIR', section:'Q',   list:'MACH', form:'PLAIN'},
+    {name:'SALARY',         section:'ALL', list:'EMP',  form:'WAGE'},
+    {name:'ADVANCE SALARY', section:'ALL', list:'EMP',  form:'ADVANCE'},
+    {name:'ADVANCE PAY',    section:'VEH', list:'EMP',  form:'ADVANCE'},
+    {name:'OTHER',          section:'ALL', list:'ALL',  form:'PLAIN'}
+  ],
   machines: ['EXCAVATOR 1','BREAKER','JCB'],
   qualityTypes: ['FIRST QUALITY','SECOND QUALITY','THIRD QUALITY'],
   qualities: ['M SAND','P SAND','METAL 12MM','METAL 20MM','DUST','ROCK','SOIL'],
@@ -1091,7 +1139,15 @@ function migrate(x){
   if(!x.capital || typeof x.capital !== 'object' || Array.isArray(x.capital)) x.capital = {};
   x.agents = x.agents.map(a => typeof a === 'string' ? {name:a, vehicles:[]} : {name:a.name, vehicles:a.vehicles||[]});
   x.employees = x.employees.map(e => typeof e === 'string' ? {name:e, contact:'', type:'OTHER'} : e);
-  seed.expenseCats.forEach(c => { if(!x.expenseCats.includes(c)) x.expenseCats.push(c); });
+  x.expenseCats = x.expenseCats.map(c => {
+    if(typeof c !== 'string') return normCat(c);
+    const g = guessCat(c);
+    const builtIn = seed.expenseCats.find(s => s.name.toUpperCase() === c.toUpperCase());
+    return builtIn ? structuredClone(builtIn) : {...g, section:'ALL'};
+  });
+  seed.expenseCats.forEach(c => {
+    if(!x.expenseCats.some(e => e.name.toUpperCase() === c.name.toUpperCase())) x.expenseCats.push(structuredClone(c));
+  });
   // Recover master lists from the entries, so a restored backup never loses a
   // name that its own entries still refer to.
   const add = (list, v) => { if(v && !list.includes(v)) list.push(v); };
@@ -1104,7 +1160,8 @@ function migrate(x){
     add(x.qualityTypes, e.qtype);
     if(e.agent && !x.agents.some(a => a.name === e.agent)) x.agents.push({name:e.agent, vehicles:[]});
     if(e.ctype === 'INCOME') add(x.vehicles, e.subject);
-    if(e.info && e.info !== 'VEHICLE') add(x.expenseCats, e.info);
+    if(e.info && e.info !== 'VEHICLE' && e.info !== 'ADVANCE TO OWNER' &&
+       !x.expenseCats.some(c => c.name.toUpperCase() === e.info.toUpperCase())) x.expenseCats.push(guessCat(e.info));
   });
   return x;
 }
@@ -1171,6 +1228,7 @@ function showPage(p){
   if(p==='m-backup') renderStorage();
   if(p==='m-agent') renderAgent();
   if(p==='m-site') renderSite();
+  if(p==='m-cat') renderCat();
   if(p.startsWith('d-')) renderDashSub(p);
   if(p==='entry') refreshFormSelects();
   window.scrollTo(0,0);
@@ -1245,23 +1303,38 @@ function agentVehicles(){
   if(!fl.length) $('fVehicle').innerHTML = '<option value="">— no vehicle for this agent —</option>';
   if(ctype === 'EXPENSE') expSubjects();
 }
+function catName(c){ return typeof c === 'string' ? c : (c && c.name) || ''; }
+function catOf(name){
+  const n = (name||'').toUpperCase();
+  return (db.expenseCats||[]).map(normCat).find(c => c.name.toUpperCase() === n) || null;
+}
+// Older databases stored plain strings; classify them once with the old rules.
+function guessCat(name){
+  const c = (name||'').toUpperCase();
+  let list = 'ALL', section = 'ALL', form = 'PLAIN';
+  if(/MACHINE|EXCAVATOR|JCB|BREAKER/.test(c)) { list='MACH'; section='Q'; }
+  else if(/SALARY|ADVANCE|BATA|COOLIE|WAGE|AD PAY/.test(c)) { list='EMP'; section='ALL'; }
+  else if(/VEHICLE|LORRY|TIPPER|FUEL|TYRE|SERVICE|REPAIR|INSURANCE|TAX|PERMIT|SPARE|CASH/.test(c)) { list='VEH'; section='VEH'; }
+  if(/ADVANCE|AD PAY/.test(c)) form = 'ADVANCE';
+  else if(/SALARY|WAGE|BATA/.test(c)) form = 'WAGE';
+  else if(c === 'VEHICLE' || /CASH|MATERIAL|LOAD/.test(c)) form = 'MATERIAL';
+  return {name, section, list, form};
+}
+function normCat(c){
+  if(typeof c === 'string') return guessCat(c);
+  return {name:c.name, section:c.section||'ALL', list:c.list||'ALL', form:c.form||'PLAIN'};
+}
 function expGroup(cat){
-  const c = (cat||'').toUpperCase();
-  if(c.includes('MACHINE') || c.includes('EXCAVATOR') || c.includes('JCB') || c.includes('BREAKER')) return 'MACH';
-  if(c.includes('SALARY') || c.includes('ADVANCE') || c.includes('BATA') || c.includes('COOLIE') || c.includes('WAGE') || c.includes('AD PAY')) return 'EMP';
-  if(c.includes('VEHICLE') || c.includes('LORRY') || c.includes('TIPPER') || c.includes('FUEL') || c.includes('TYRE') ||
-     c.includes('SERVICE') || c.includes('REPAIR') || c.includes('INSURANCE') || c.includes('TAX') || c.includes('PERMIT') || c.includes('SPARE')) return 'VEH';
-  return 'BOTH';
+  const c = catOf(cat);
+  const l = c ? c.list : guessCat(cat).list;
+  return l === 'ALL' ? 'BOTH' : l;
 }
 function isCashCat(c){ const C=(c||'').toUpperCase(); return C.includes('QUARRY CASH') || C.includes('VEHICLE CASH') || C.includes('LORRY CASH'); }
 function sectionCats(){
-  // Quarry: no vehicle categories at all, except cash paid to a lorry.  Vehicles: no machine categories.
-  return db.expenseCats.filter(c => {
-    const g = expGroup(c);
-    if(formSection === 'VEH') return g !== 'MACH';
-    if(/ADVANCE PAY|AD PAY/.test(c.toUpperCase())) return false;   // quarry: no advance pay
-    return !isCashCat(c) && g !== 'VEH';
-  });
+  const want = formSection === 'VEH' ? 'VEH' : 'Q';
+  return db.expenseCats.map(normCat)
+    .filter(c => c.section === 'ALL' || c.section === want)
+    .map(c => c.name);
 }
 function expSubjects(){
   const cat = $('fExpCat').value || '';
@@ -1276,21 +1349,22 @@ function expSubjects(){
   fillKeepValue($('fEmployee'), list);
   if(ctype==='EXPENSE'){
     const C = cat.toUpperCase();
-    const material = C==='VEHICLE' || isCashCat(cat) || C.includes('MATERIAL') || C.includes('LOAD');
+    const material = isMaterialCat(cat);
     $('rowQuality').style.display = material ? '' : 'none';
     $('rowQtyRate').style.display = material ? '' : 'none';
     $('rowAuto').style.display    = material ? '' : 'none';
     const advance = isAdvanceCat(cat);
     // Advance salary / advance pay: just employee, week, amount and remarks.
-    $('rowOT').style.display   = (g==='EMP' || advance) ? '' : 'none';
-    $('rowWage').style.display = (g==='EMP' && !advance) ? '' : 'none';
-    $('rowWeek').style.display = (g==='EMP' || advance) ? '' : 'none';
+    const wage = isWageCat(cat);
+    $('rowOT').style.display   = (wage || advance) ? '' : 'none';
+    $('rowWage').style.display = wage ? '' : 'none';
+    $('rowWeek').style.display = (wage || advance) ? '' : 'none';
     $('rowBroker').style.display = (advance || formSection !== 'VEH') ? 'none' : '';
     $('fldMode').style.display   = advance ? 'none' : '';
     $('rowAdvNext').style.display = advance ? 'none' : '';
     $('rowBalance').style.display = advance ? 'none' : '';
-    if(g==='EMP' || advance) weekDefaults();
-    $('lblCash').textContent = advance ? 'Advance amount ₹' : (g==='EMP' ? 'Total pay ₹' : 'Expense amount ₹');
+    if(wage || advance) weekDefaults();
+    $('lblCash').textContent = advance ? 'Advance amount ₹' : (wage ? 'Total pay ₹' : 'Expense amount ₹');
   }
 }
 function refreshFormSelects(){
@@ -1654,7 +1728,20 @@ const RGROUPS = {
 let rGroupBy = {ri:'subject', re:'info'};
 
 // Advance pay is money handed over in advance, not a cost — kept out of expense totals.
-function isAdvanceCat(c){ return /ADVANCE/.test((c||'').toUpperCase()); }
+function isAdvanceCat(c){
+  const k = catOf(c);
+  return k ? k.form === 'ADVANCE' : /ADVANCE/.test((c||'').toUpperCase());
+}
+function isWageCat(c){
+  const k = catOf(c);
+  return k ? k.form === 'WAGE' : /SALARY|WAGE|BATA/.test((c||'').toUpperCase());
+}
+function isMaterialCat(c){
+  const k = catOf(c);
+  if(k) return k.form === 'MATERIAL';
+  const C = (c||'').toUpperCase();
+  return C === 'VEHICLE' || /CASH|MATERIAL|LOAD/.test(C);
+}
 function isAdvancePay(e){ return e.ctype==='EXPENSE' && isAdvanceCat(e.info); }
 function isSalary(e){ return e.ctype==='EXPENSE' && expGroup(e.info)==='EMP'; }
 function isAdvance(e){ return isSalary(e) && /ADVANCE|AD PAY/.test((e.info||'').toUpperCase()); }
@@ -1968,13 +2055,55 @@ function renderManage(){
   $('mVehicles').innerHTML = db.vehicles.map((s,i)=>li('i-lorry',esc(s),'',`delMaster('vehicles',${i})`, 'vehicles', s)).join('');
   $('mAgents').innerHTML = db.agents.map((a,i)=>
     `<li><span class="lic" onclick="openAgent(${i})">${icon('i-person')}</span><span class="nm" onclick="openAgent(${i})">${esc(a.name)}${useCount('agents',a.name)?`<span class="use">${useCount('agents',a.name)} used</span>`:''}${(a.vehicles||[]).length?`<span class="use map">${a.vehicles.length} vehicle(s)</span>`:''}<div class="sub">${a.vehicles && a.vehicles.length ? esc(a.vehicles.join(', ')) : 'No vehicles assigned — tap to add'}</div></span><button onclick="delMaster('agents',${i})">Remove</button></li>`).join('');
-  $('mCats').innerHTML = db.expenseCats.map((s,i)=>li({FUEL:'i-fuel',SALARY:'i-wallet','AD PAY':'i-cash'}[s]||'i-cash',esc(s),'',`delMaster('expenseCats',${i})`, 'expenseCats', s)).join('');
+  const secTxt = {ALL:'Quarry + Vehicle', Q:'Quarry only', VEH:'Vehicle only'};
+  const lstTxt = {ALL:'Employee / Vehicle / Machine', EMP:'Employees', VEH:'Vehicles', MACH:'Machines'};
+  const frmTxt = {PLAIN:'Simple', WAGE:'Wage + overtime', ADVANCE:'Advance', MATERIAL:'Material + qty × rate'};
+  $('mCats').innerHTML = db.expenseCats.map((raw,i)=>{
+    const c = normCat(raw);
+    const n = useCount('expenseCats', c.name);
+    return `<li><span class="lic" onclick="openCat(${i})">${icon(c.form==='WAGE'?'i-wallet':(c.form==='ADVANCE'?'i-cash':(c.list==='MACH'?'i-exc':(c.list==='VEH'?'i-lorry':'i-cash'))))}</span>` +
+      `<span class="nm" onclick="openCat(${i})">${esc(c.name)}${n?`<span class="use">${n} used</span>`:''}` +
+      `<div class="sub">${secTxt[c.section]} · ${lstTxt[c.list]} · ${frmTxt[c.form]}</div></span>` +
+      `<button onclick="delMaster('expenseCats',${i})">Remove</button></li>`;
+  }).join('');
   $('mOwners').innerHTML = db.owners.map((s,i)=>li('i-cash',esc(s),'',`delMaster('owners',${i})`, 'owners', s)).join('');
   $('mBrokers').innerHTML = db.brokers.map((s,i)=>li('i-person',esc(s),'',`delMaster('brokers',${i})`, 'brokers', s)).join('');
   $('mMach').innerHTML = db.machines.map((s,i)=>li('i-exc',esc(s),'',`delMaster('machines',${i})`, 'machines', s)).join('');
   $('mQType').innerHTML = db.qualityTypes.map((s,i)=>li('i-chart',esc(s),'',`delMaster('qualityTypes',${i})`, 'qualityTypes', s)).join('');
   $('mQual').innerHTML = db.qualities.map((s,i)=>li('i-land',esc(s),'',`delMaster('qualities',${i})`, 'qualities', s)).join('');
   $('mEmployees').innerHTML = db.employees.map((e,i)=>li('i-person',esc(e.name), esc([e.type,e.contact,e.dayRate?('₹'+e.dayRate+'/day'):'',e.otRate?('OT ₹'+e.otRate+'/hr'):''].filter(Boolean).join(' · ')), `delMaster('employees',${i})`, 'employees', e.name)).join('');
+}
+let ctIdx = null;
+function openCat(i){ ctIdx = i; showPage('m-cat'); }
+function renderCat(){
+  const raw = db.expenseCats[ctIdx];
+  if(raw === undefined){ showPage('m-cats'); return; }
+  const c = normCat(raw);
+  $('ctTitle').innerHTML = `${esc(c.name)} ${icon('i-cash')}`;
+  $('ctName').value = c.name;
+  $('ctSection').value = c.section;
+  $('ctList').value = c.list;
+  $('ctForm').value = c.form;
+}
+function saveCat(){
+  const raw = db.expenseCats[ctIdx];
+  if(raw === undefined) return;
+  const old = normCat(raw).name;
+  const name = $('ctName').value.trim().toUpperCase();
+  if(!name){ toast('Enter a name'); return; }
+  if(name !== old && db.expenseCats.some((x,i) => i !== ctIdx && normCat(x).name.toUpperCase() === name)){
+    toast('Another category already has that name'); return;
+  }
+  db.expenseCats[ctIdx] = {name, section:$('ctSection').value, list:$('ctList').value, form:$('ctForm').value};
+  if(name !== old){
+    const n = db.entries.filter(e => e.info === old).length;
+    if(n && confirm(`Rename "${old}" to "${name}" on ${n} saved entr${n===1?'y':'ies'} too?`)){
+      db.entries.forEach(e => { if(e.info === old) e.info = name; });
+    }
+  }
+  save(); renderCat(); renderManage();
+  refreshFormSelects();
+  toast('Category saved');
 }
 let stName = null;
 function capOf(site){
@@ -2067,6 +2196,9 @@ function addMaster(list, inputId){
   if(list==='agents'){
     if(agentNames().includes(v)){ toast('Already exists'); return; }
     db.agents.push({name:v, vehicles:[]});
+  } else if(list==='expenseCats'){
+    if(db.expenseCats.some(c => normCat(c).name.toUpperCase() === v)){ toast('Already exists'); return; }
+    db.expenseCats.push({name:v, section:'ALL', list:'ALL', form:'PLAIN'});
   } else {
     if(db[list].includes(v)){ toast('Already exists'); return; }
     db[list].push(v);
@@ -2083,7 +2215,7 @@ const MFIELD = {
   sites:'site', vehicles:'subject', employees:'subject', machines:'subject',
   agents:'agent', brokers:'broker', owners:'owner', expenseCats:'info', qualities:'quality', qualityTypes:'qtype'
 };
-function mName(list, item){ return list==='employees' ? item.name : (list==='agents' ? item.name : item); }
+function mName(list, item){ return (item && typeof item === 'object' && item.name !== undefined) ? item.name : item; }
 // how many saved entries use this master value
 function useCount(list, value){
   const f = MFIELD[list];
