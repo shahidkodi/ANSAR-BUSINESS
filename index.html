@@ -786,7 +786,10 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 <div class="page" id="page-bill">
   <div class="pcap"><svg class="ic"><use href="#i-person"/></svg>Agent bill</div>
   <div class="filters">
+    <select id="blSite"><option value="">Select a site…</option></select>
     <select id="blAgent"></select>
+  </div>
+  <div class="filters">
     <select id="blSrc"><option value="">Both ledgers</option><option value="Q">Quarry only</option><option value="VEH">Vehicle only</option></select>
   </div>
   <div class="filters">
@@ -1098,7 +1101,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 
 <script>
 /* ================= DATA ================= */
-const APP_VERSION = 'v47';
+const APP_VERSION = 'v48';
 const KEY = 'ansar_db_v1';
 const seed = {
   sites: ['KONDOTTY', 'PALLIKKAL'],
@@ -2451,11 +2454,15 @@ function blQuick(days){
   else { $('blTo').value = today(); $('blFrom').value = new Date(Date.now()-(days-1)*86400000).toISOString().slice(0,10); }
   renderBill();
 }
-['blAgent','blSrc','blFrom','blTo'].forEach(id => $(id).addEventListener('change', renderBill));
+['blSite','blAgent','blSrc','blFrom','blTo'].forEach(id => $(id).addEventListener('change', renderBill));
 function blRows(){
+  siteFill($('blSite'));
   fillKeepValue($('blAgent'), agentNames(), 'All agents');
+  const site=$('blSite').value;
+  if(!site) return [];                        // a site must be picked first
   const a=$('blAgent').value, sec=$('blSrc').value, from=$('blFrom').value, to=$('blTo').value;
   return db.entries.filter(e =>
+    e.site === site &&
     e.agent && (!a || e.agent===a) &&
     (!sec || (sec==='VEH' ? e.src==='VEH' : e.src!=='VEH')) &&
     (!from || e.date>=from) && (!to || e.date<=to))
@@ -2496,9 +2503,12 @@ function renderBill(){
     return `<div class="bar"><span class="bic">${icon('i-lorry')}</span><span class="name">${esc(k)}<div class="sub2">Income ${fmt(p.i)} · Expense ${fmt(p.o)}</div></span><span class="amt ${n>=0?'g':'r'}">${sfmt(n)}</span></div>`;
   }).join('');
   $('blList').innerHTML = rows.length ? rows.slice().reverse().map(entryCard).join('')
-    : `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-person"/></svg><br>No entries for this agent and period.<br>Pick an agent on an entry to bill it here.</div>`;
+    : ($('blSite').value
+        ? `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-person"/></svg><br>No entries for this agent and period.<br>Pick an agent on an entry to bill it here.</div>`
+        : `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-land"/></svg><br><b>Choose a site</b><br>Pick a site above to see the bill.</div>`);
 }
 function blCsv(){
+  if(!$('blSite').value){ toast('Choose a site first'); return; }
   const rows = blRows();
   if(!rows.length){ toast('Nothing to export'); return; }
   const a = $('blAgent').value || 'all-agents';
@@ -2564,7 +2574,7 @@ function blHtml(rows){
   if(advInRows.length) block(`Advance paid to owner by ${agent}`, advInRows);
 
   const grand = T.i - T.o - T.adv, due = grand - T.got - T.advIn;
-  const fname = `${agent} - bill - ${from==='—'?'all':from} to ${to}`.replace(/[\\/:*?"<>|]/g,'-');
+  const fname = `${agent} - ${$('blSite').value || 'all sites'} - bill - ${from==='—'?'all':from} to ${to}`.replace(/[\\/:*?"<>|]/g,'-');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fname)}</title><style>
     @page{size:A4;margin:14mm}
     *{box-sizing:border-box}
@@ -2604,7 +2614,7 @@ function blHtml(rows){
   </style></head><body>
     <div class="top">
       <div class="brand">PT BROTHERS<span>Transport &amp; Earth Work</span></div>
-      <div class="meta">Bill date <b>${esc(today())}</b><br>Period <b>${esc(from)} – ${esc(to)}</b><br>${rows.length} entries</div>
+      <div class="meta">Bill date <b>${esc(today())}</b><br>Site <b>${esc($('blSite').value || '—')}</b><br>Period <b>${esc(from)} – ${esc(to)}</b><br>${rows.length} entries</div>
     </div>
     <div class="to">Bill to</div>
     <div class="who">${esc(agent)}</div>
@@ -2635,6 +2645,7 @@ function blHtml(rows){
   </body></html>`;
 }
 function blPdf(){
+  if(!$('blSite').value){ toast('Choose a site first'); return; }
   const rows = blRows();
   if(!rows.length){ toast('Nothing to print'); return; }
   printDoc(blHtml(rows));
