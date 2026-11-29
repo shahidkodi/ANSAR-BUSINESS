@@ -628,7 +628,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
   </div>
   <div class="rfil">
     <select id="rsSrc"><option value="">Both ledgers</option><option value="Q">Quarry only</option><option value="VEH">Vehicle only</option></select>
-    <select id="rsSite"><option value="">All sites</option></select>
+    <select id="rsSite"><option value="">Select a site…</option></select>
   </div>
   <div class="qbtn">
     <button onclick="rQuick('rs',7)">7 days</button>
@@ -663,7 +663,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
   </div>
   <div class="rfil">
     <select id="riSrc"><option value="">Both ledgers</option><option value="Q">Quarry only</option><option value="VEH">Vehicle only</option></select>
-    <select id="riSite"><option value="">All sites</option></select>
+    <select id="riSite"><option value="">Select a site…</option></select>
   </div>
   <div class="rfil">
     <select id="riGroup"><option value="">Group by: Vehicle</option></select>
@@ -696,7 +696,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
   </div>
   <div class="rfil">
     <select id="reSrc"><option value="">Both ledgers</option><option value="Q">Quarry only</option><option value="VEH">Vehicle only</option></select>
-    <select id="reSite"><option value="">All sites</option></select>
+    <select id="reSite"><option value="">Select a site…</option></select>
   </div>
   <div class="rfil">
     <select id="reGroup"><option value="">Group by: Category</option></select>
@@ -729,6 +729,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
     <input type="date" id="raTo" title="To date">
   </div>
   <div class="rfil">
+    <select id="raSite"><option value="">Select a site…</option></select>
     <select id="raOwner"><option value="">All owners</option></select>
     <select id="raAgent"><option value="">All agents</option></select>
   </div>
@@ -756,6 +757,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
     <input type="date" id="rwTo" title="To date">
   </div>
   <div class="rfil">
+    <select id="rwSite"><option value="">Select a site…</option></select>
     <select id="rwEmp"><option value="">All employees</option></select>
   </div>
   <div class="qbtn">
@@ -826,6 +828,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 <div class="page" id="page-report">
   <div class="pcap"><svg class="ic"><use href="#i-lorry"/></svg>Vehicle report</div>
   <div class="filters">
+    <select id="rpSite"><option value="">Select a site…</option></select>
     <select id="rpVehicle"></select>
     <select id="rpSrc"><option value="">Both ledgers</option><option value="Q">Quarry only</option><option value="VEH">Vehicle only</option></select>
   </div>
@@ -1095,7 +1098,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 
 <script>
 /* ================= DATA ================= */
-const APP_VERSION = 'v46';
+const APP_VERSION = 'v47';
 const KEY = 'ansar_db_v1';
 const seed = {
   sites: ['KONDOTTY', 'PALLIKKAL'],
@@ -1745,9 +1748,15 @@ function isMaterialCat(c){
 function isAdvancePay(e){ return e.ctype==='EXPENSE' && isAdvanceCat(e.info); }
 function isSalary(e){ return e.ctype==='EXPENSE' && expGroup(e.info)==='EMP'; }
 function isAdvance(e){ return isSalary(e) && /ADVANCE|AD PAY/.test((e.info||'').toUpperCase()); }
+function siteFill(sel){
+  if(!sel) return;
+  fillKeepValue(sel, db.sites, 'Select a site…');
+  // one site only: no point making the user choose it
+  if(!sel.value && db.sites.length === 1) sel.value = db.sites[0];
+}
 function rFill(p){
   const site = $(p+'Site'), src = $(p+'Src'), emp = $(p+'Emp'), grp = $(p+'Group');
-  if(site) fillKeepValue(site, db.sites, 'All sites');
+  siteFill(site);
   if(emp)  fillKeepValue(emp, db.employees.map(e=>e.name), 'All employees');
   if(grp && RGROUPS[p]){
     const cur = rGroupBy[p];
@@ -1761,6 +1770,7 @@ function rRows(p){
   const from = $(p+'From').value, to = $(p+'To').value;
   if(p==='ra'){ fillKeepValue($('raOwner'), db.owners, 'All owners'); fillKeepValue($('raAgent'), agentNames(), 'All agents'); }
   const site = $(p+'Site') ? $(p+'Site').value : '';
+  if($(p+'Site') && !site) return [];          // a site must be picked first
   const src  = $(p+'Src')  ? $(p+'Src').value  : '';
   const emp  = $(p+'Emp')  ? $(p+'Emp').value  : '';
   return db.entries.filter(e => {
@@ -1839,7 +1849,7 @@ function renderReportPage(p){
     S('rsIn', fmt(t.inc)); S('rsOut', fmt(t.exp)); S('rsNet', sfmt(t.net));
     S('rsRec', fmt(t.rec)); S('rsPay', fmt(t.pay)); S('rsAdv', fmt(t.advPay));
     const siteSel = $('rsSite').value;
-    const cap = siteSel ? siteInvested(siteSel) : db.sites.reduce((s,x)=>s+siteInvested(x),0);
+    const cap = siteSel ? siteInvested(siteSel) : 0;
     S('rsCap', fmt(cap)); S('rsRoi', sfmt(t.net - cap));
   }
   if(p==='ri'){ S('riIn', fmt(t.inc)); S('riGot', fmt(t.got)); S('riDue', fmt(t.rec)); }
@@ -1856,7 +1866,10 @@ function renderReportPage(p){
     return val(y) - val(x);
   });
   if(!rows.length){
-    $(p+'Body').innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><use href="#${p==='rw'?'i-person':'i-chart'}"/></svg><br>No entries for this selection.</div>`;
+    const needSite = $(p+'Site') && !$(p+'Site').value;
+    $(p+'Body').innerHTML = needSite
+      ? `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-land"/></svg><br><b>Choose a site</b><br>Pick a site above to see this report.</div>`
+      : `<div class="empty"><svg viewBox="0 0 24 24"><use href="#${p==='rw'?'i-person':'i-chart'}"/></svg><br>No entries for this selection.</div>`;
     return;
   }
   const gi = p==='ra' ? 'i-cash' : (p==='rw' ? 'i-person' : (p==='re' ? 'i-fuel' : (p==='rs' ? 'i-land' : 'i-lorry')));
@@ -1908,12 +1921,14 @@ function renderReportPage(p){
   });
 });
 function rCsv(p){
+  if($(p+'Site') && !$(p+'Site').value){ toast('Choose a site first'); return; }
   const rows = rRows(p);
   if(!rows.length){ toast('Nothing to export'); return; }
   csvDownload(rows, `ptbrothers-${p==='rs'?'site':p==='ri'?'income':p==='re'?'expense':p==='ra'?'advance-to-owner':'salary'}-${$(p+'From').value||'start'}_to_${$(p+'To').value||today()}.csv`);
   toast('CSV downloaded');
 }
 function rPdf(p){
+  if($(p+'Site') && !$(p+'Site').value){ toast('Choose a site first'); return; }
   const rows = rRows(p);
   if(!rows.length){ toast('Nothing to print'); return; }
   printDoc(rHtml(p, rows));
@@ -1923,12 +1938,12 @@ function rHtml(p, rows){
   const money = n => '₹' + (Number(n)||0).toLocaleString('en-IN');
   const sg = n => (n<0?'− ':'') + money(Math.abs(n));
   const from = $(p+'From').value || '—', to = $(p+'To').value || today();
-  const site = $(p+'Site') && $(p+'Site').value ? $(p+'Site').value : 'All sites';
+  const site = $(p+'Site') && $(p+'Site').value ? $(p+'Site').value : '—';
   const src  = $(p+'Src') ? ($(p+'Src').value==='VEH' ? 'Vehicle ledger' : ($(p+'Src').value==='Q' ? 'Quarry ledger' : 'Quarry + Vehicle')) : 'Quarry + Vehicle';
   const emp  = $(p+'Emp') && $(p+'Emp').value ? $(p+'Emp').value : 'All employees';
   const scope = p==='ra'
-    ? `${$('raOwner').value || 'All owners'} · ${$('raAgent').value || 'All agents'}`
-    : (p==='rw' ? emp : `${site} · ${src}`);
+    ? `${site} · ${$('raOwner').value || 'All owners'} · ${$('raAgent').value || 'All agents'}`
+    : (p==='rw' ? `${site} · ${emp}` : `${site} · ${src}`);
   const by = rGroup(p, rows);
   const keys = Object.keys(by).sort();
   const cols = p==='ra'
@@ -2388,12 +2403,16 @@ function rpQuick(days){
   }
   renderReport();
 }
-['rpVehicle','rpSrc','rpFrom','rpTo'].forEach(id => $(id).addEventListener('change', renderReport));
+['rpSite','rpVehicle','rpSrc','rpFrom','rpTo'].forEach(id => $(id).addEventListener('change', renderReport));
 function rpRows(){
+  siteFill($('rpSite'));
   fillKeepValue($('rpVehicle'), db.vehicles, 'All vehicles');
+  const site=$('rpSite').value;
+  if(!site) return [];                         // a site must be picked first
   const v=$('rpVehicle').value, sec=$('rpSrc').value, from=$('rpFrom').value, to=$('rpTo').value;
   return db.entries.filter(e =>
     db.vehicles.includes(e.subject) &&
+    e.site === site &&
     (!v || e.subject===v) &&
     (!sec || (sec==='VEH' ? e.src==='VEH' : e.src!=='VEH')) &&
     (!from || e.date>=from) && (!to || e.date<=to))
@@ -2422,7 +2441,9 @@ function renderReport(){
     return `<div class="bar tap" data-v="${esc(k)}" onclick="rpPick(this.dataset.v)"><span class="bic">${icon('i-lorry')}</span><span class="name">${esc(k)}<div class="sub2">Quarry ${sfmt(p.qi-p.qo)} · Vehicle ${sfmt(p.vi-p.vo)}</div></span><span class="amt ${n>=0?'g':'r'}">${sfmt(n)}</span></div>`;
   }).join('');
   $('rpList').innerHTML = rows.length ? rows.map(entryCard).join('')
-    : `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-lorry"/></svg><br>No entries for this vehicle and period.</div>`;
+    : ($('rpSite').value
+        ? `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-lorry"/></svg><br>No entries for this vehicle and period.</div>`
+        : `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-land"/></svg><br><b>Choose a site</b><br>Pick a site above to see this report.</div>`);
 }
 function rpPick(v){ $('rpVehicle').value=v; renderReport(); window.scrollTo(0,0); }
 function blQuick(days){
@@ -2634,6 +2655,7 @@ function printDoc(docHtml){
 }
 function rpHtml(rows){
   const v = $('rpVehicle').value || 'All vehicles';
+  const rpSite = $('rpSite').value || '—';
   const sec = $('rpSrc').value==='VEH' ? 'Vehicle ledger' : ($('rpSrc').value==='Q' ? 'Quarry ledger' : 'Quarry + Vehicle ledgers');
   const from = $('rpFrom').value || '—', to = $('rpTo').value || today();
   const money = n => '₹' + (Number(n)||0).toLocaleString('en-IN');
@@ -2677,7 +2699,7 @@ function rpHtml(rows){
     <div class="head">
       <h1>PT BROTHERS</h1>
       <div class="sub">Vehicle report · ${esc(sec)}</div>
-      <div class="sub">Vehicle: <b>${esc(v)}</b> &nbsp;·&nbsp; Period: <b>${esc(from)} to ${esc(to)}</b> &nbsp;·&nbsp; ${rows.length} entries</div>
+      <div class="sub">Site: <b>${esc(rpSite)}</b> &nbsp;·&nbsp; Vehicle: <b>${esc(v)}</b> &nbsp;·&nbsp; Period: <b>${esc(from)} to ${esc(to)}</b> &nbsp;·&nbsp; ${rows.length} entries</div>
     </div>
     <table>
       <thead><tr><th>Date</th><th>Vehicle number</th><th>Quality type</th><th>Material</th><th class="n">Rate</th><th class="n">Qty</th><th class="n">Total amount</th><th class="n">Paid</th><th class="n">Balance</th></tr></thead>
@@ -2693,11 +2715,13 @@ function rpHtml(rows){
   </body></html>`;
 }
 function rpPdf(){
+  if(!$('rpSite').value){ toast('Choose a site first'); return; }
   const rows = rpRows().slice().sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
   if(!rows.length){ toast('Nothing to print'); return; }
   printDoc(rpHtml(rows));
 }
 function rpExport(){
+  if(!$('rpSite').value){ toast('Choose a site first'); return; }
   const rows = rpRows();
   if(!rows.length){ toast('Nothing to export'); return; }
   const v = $('rpVehicle').value || 'all-vehicles';
