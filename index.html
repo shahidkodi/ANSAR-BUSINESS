@@ -817,9 +817,11 @@ h2 .gn{font-weight:800;font-size:15px;color:var(--ink);text-transform:none;lette
     <div class="row net" id="blNetBalRow"><span class="lbl">Net balance payable</span><span class="val" id="blNetBal">₹0</span></div>
   </div>
 
-  <div class="card num" id="blOldCard" style="display:none">
-    <h2><svg class="ic"><use href="#i-list"/></svg><span id="blOldTitle">Previous balance</span><span class="gn" id="blOldTotal" style="margin-left:auto">₹0</span></h2>
-    <div id="blOldList"></div>
+  <div class="card num" id="blPendCard" style="display:none">
+    <h2><svg class="ic"><use href="#i-bell"/></svg>Pending to collect<span class="gn" id="blPendTotal" style="margin-left:auto">₹0</span></h2>
+    <div id="blPendList"></div>
+    <div class="btnrow"><button class="btn" onclick="closeAllPending()">Close all pending</button></div>
+    <p class="hint">Marks every entry above as fully received, oldest first. Asks for the delete password.</p>
   </div>
 
   <div class="card num" id="blFleetCard">
@@ -1109,7 +1111,7 @@ h2 .gn{font-weight:800;font-size:15px;color:var(--ink);text-transform:none;lette
 
 <script>
 /* ================= DATA ================= */
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v51';
 const KEY = 'ansar_db_v1';
 const seed = {
   sites: ['KONDOTTY', 'PALLIKKAL'],
@@ -1437,7 +1439,7 @@ function calc(){
 
 $('btnSave').addEventListener('click', () => {
   const inc = ctype==='INCOME';
-  const cash = +$('fCash').value||0;
+  let cash = +$('fCash').value||0;
   let adv = +$('fAdvance').value||0;
   const advIn = inc && kind === 'ADV';
   const subject = advIn ? ($('fOwner').value || 'OWNER') : (inc ? $('fVehicle').value : $('fEmployee').value);
@@ -1445,6 +1447,26 @@ $('btnSave').addEventListener('click', () => {
   if(!cash){ toast('Enter the amount'); return; }
   const advEntry = (ctype==='EXPENSE' && isAdvanceCat($('fExpCat').value)) || advIn;
   if(advEntry) adv = cash;                 // an advance changes hands in full when recorded
+
+  // Money received in advance pays off this agent's older unpaid entries first;
+  // only what is left over is kept as a true advance.
+  let settled = null;
+  if(advIn && !editId){
+    const due = pendingFor($('fAgent').value, $('fSite').value, $('fDate').value || today())
+                  .reduce((s,e) => s + (e.balance||0), 0);
+    if(due > 0){
+      const applyNow = Math.min(cash, due);
+      const msg = `This agent has ${fmt(due)} unpaid on earlier entries.\n\n` +
+        `Use ${fmt(applyNow)} of this ${fmt(cash)} to clear the oldest first?\n\n` +
+        `OK  — clear oldest first, keep ${fmt(cash - applyNow)} as advance\n` +
+        `Cancel — record the whole ${fmt(cash)} as advance`;
+      if(confirm(msg)){
+        settled = settleOldest(cash, $('fAgent').value, $('fSite').value, $('fDate').value || today());
+        cash = settled.leftover;             // only the unapplied part stays an advance
+        adv = cash;
+      }
+    }
+  }
   const bal = cash - adv;
   const e = {
     id: editId || Date.now().toString(36),
@@ -1473,6 +1495,13 @@ $('btnSave').addEventListener('click', () => {
     status: bal>0 ? 'PENDING' : 'CLOSED'
   };
   if(formSection==='VEH') e.src = 'VEH';
+  if(settled && cash <= 0){
+    // every rupee went into old entries, so there is no advance left to record
+    save(); clearForm(); window.scrollTo(0,0);
+    alert(settleReport(settled, 0));
+    renderBill && renderBill();
+    return;
+  }
   if(editId){
     const i = db.entries.findIndex(x=>x.id===editId);
     if(i>-1) db.entries[i] = e;
@@ -1483,6 +1512,7 @@ $('btnSave').addEventListener('click', () => {
   save();
   clearForm();
   toast(formSection==='VEH' ? 'Vehicle entry saved' : 'Quarry entry saved');
+  if(settled) alert(settleReport(settled, cash));
   window.scrollTo(0,0);
 });
 $('btnCancelEdit').addEventListener('click', () => { editId=null; clearForm(); window.scrollTo(0,0); });
@@ -2494,6 +2524,58 @@ function blOpening(){
   const rows = blEarlierRows();
   return {due: rows.length ? blTotals(rows).due : 0, count: rows.length};
 }
+// Entries still awaiting money from this agent, oldest first.
+function pendingFor(agent, site, beforeDate){
+  return db.entries.filter(e =>
+      e.ctype === 'INCOME' && !isAdvIn(e) &&
+      e.status === 'PENDING' && (e.balance||0) > 0 &&
+      (!agent || e.agent === agent) &&
+      (!site || e.site === site) &&
+      (!beforeDate || (e.date||'') <= beforeDate))
+    .sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
+}
+// Pays `amount` into those entries, oldest first. Returns what was applied,
+// what is left over, and a line per entry for the confirmation message.
+function closeAllPending(){
+  const agent = $('blAgent').value, site = $('blSite').value;
+  if(!site){ toast('Choose a site first'); return; }
+  const pend = pendingFor(agent, site, '');
+  if(!pend.length){ toast('Nothing pending'); return; }
+  const total = pend.reduce((s,e) => s + (e.balance||0), 0);
+  const who = agent || 'all agents';
+  if(!confirm(`Mark ${pend.length} entr${pend.length===1?'y':'ies'} as fully received?\n\n` +
+              `${who} · ${site}\nTotal ${fmt(total)}\n\nThis clears every pending balance above.`)) return;
+  const pin = prompt(`Enter the delete password to close ${fmt(total)} across ${pend.length} entr${pend.length===1?'y':'ies'}:`);
+  if(pin === null) return;
+  if(pin !== (db.pin || '1234')){ toast('Wrong password — nothing changed'); return; }
+  const s = settleOldest(total, agent, site, '');
+  save(); renderBill(); renderDash();
+  alert(settleReport(s, 0, true));
+  toast(`Closed ${fmt(s.applied)} across ${s.hits.length} entr${s.hits.length===1?'y':'ies'}`);
+}
+function settleReport(s, leftover, bulk){
+  const lines = s.hits.map(h =>
+    `  ${h.date}  ${h.subject}  ${fmt(h.paid)}  ${h.closed ? '→ CLOSED' : '→ '+fmt(h.left)+' still due'}`);
+  return `Applied ${fmt(s.applied)} to ${s.hits.length} earlier entr${s.hits.length===1?'y':'ies'}:\n\n` +
+    lines.join('\n') +
+    (bulk ? '\n\nAll pending balances are now cleared.'
+          : (leftover > 0 ? `\n\nKept ${fmt(leftover)} as an advance.`
+                          : '\n\nNothing left over — no advance entry created.'));
+}
+function settleOldest(amount, agent, site, beforeDate){
+  let left = +amount || 0;
+  const hits = [];
+  for(const e of pendingFor(agent, site, beforeDate)){
+    if(left <= 0) break;
+    const take = Math.min(left, e.balance);
+    e.advance = (e.advance||0) + take;
+    e.balance = Math.max(0, (e.amount||0) - e.advance);
+    e.status = e.balance > 0 ? 'PENDING' : 'CLOSED';
+    left -= take;
+    hits.push({date:e.date, subject:e.subject, paid:take, left:e.balance, closed:e.status==='CLOSED'});
+  }
+  return {applied: (+amount||0) - left, leftover: left, hits};
+}
 function blTotals(rows){
   let inc=0, exp=0, expPaid=0, advPay=0, advIn=0, got=0;
   rows.forEach(e => {
@@ -2523,14 +2605,16 @@ function renderBill(){
     ? `before ${$('blFrom').value} · ${op.count} entr${op.count===1?'y':'ies'}`
     : '';
   $('blNetBal').textContent = sfmt(op.due + t.due);
-  // the entries behind that opening balance
-  const earlier = blEarlierRows();
-  $('blOldCard').style.display = earlier.length ? '' : 'none';
-  if(earlier.length){
-    $('blOldTitle').textContent = `Previous balance — before ${$('blFrom').value}`;
-    $('blOldTotal').textContent = sfmt(op.due);
-    $('blOldList').innerHTML = earlier.slice().reverse().map(entryCard).join('');
-  }
+  // everything still unpaid for this agent and site, whatever the period
+  const pend = pendingFor($('blAgent').value, $('blSite').value, '');
+  const pendTotal = pend.reduce((s,e) => s + (e.balance||0), 0);
+  $('blPendCard').style.display = pend.length ? '' : 'none';
+  $('blPendTotal').textContent = fmt(pendTotal);
+  $('blPendList').innerHTML = pend.map(e =>
+    `<div class="bar"><span class="bic">${icon(catIcon(e))}</span><span class="name">${esc(e.subject)}` +
+    `<div class="sub2">${esc(e.date)} · billed ${fmt(e.amount)} · received ${fmt(e.advance||0)}</div></span>` +
+    `<span class="amt r">${fmt(e.balance)}</span></div>`).join('');
+
   const per = {};
   rows.forEach(e => {
     if(!db.vehicles.includes(e.subject)) return;
@@ -2611,23 +2695,13 @@ function blHtml(rows){
     if(g.adv)  notes.push(`includes ₹${g.adv.toLocaleString('en-IN')} advance deducted`);
     body += `<tr class="vnet"><td colspan="6">Net — ${esc(name)}${notes.length?` <span class="q">(${notes.join('; ')})</span>`:''}</td><td class="n">${sg(g.net)}</td></tr>`;
   };
-  // Brought-forward section first, then this period's own entries.
-  const earlier = blEarlierRows();
-  if(earlier.length){
-    body += `<tr class="led"><td colspan="7">Previous balance — entries before ${esc(from)}</td></tr>`;
-    body += earlier.map(line).join('');
-    body += `<tr class="vnet"><td colspan="6">Balance brought forward</td><td class="n">${sg(op.due)}</td></tr>`;
-    body += `<tr class="led"><td colspan="7">This period — ${esc(from)} to ${esc(to)}</td></tr>`;
-  }
   Object.keys(byVeh).sort().forEach(v => block(v, byVeh[v]));
   if(other.length) block(`Expense made by ${agent}`, other);
   if(advInRows.length) block(`Advance paid to owner by ${agent}`, advInRows);
 
 
   const grand = T.i - T.o - T.adv, due = grand - T.got - T.advIn;
-  if(earlier.length){
-    body += `<tr class="vnet"><td colspan="6">Balance for this period</td><td class="n">${sg(due)}</td></tr>`;
-  }
+
   const fname = `${agent} - ${$('blSite').value || 'all sites'} - bill - ${from==='—'?'all':from} to ${to}`.replace(/[\\/:*?"<>|]/g,'-');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fname)}</title><style>
     @page{size:A4;margin:14mm}
