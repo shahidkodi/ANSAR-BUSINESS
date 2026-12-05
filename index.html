@@ -260,6 +260,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 .grp .gh .gi svg{width:18px;height:18px}
 .grp .gh .gt{flex:1;font-weight:800;font-size:15px}
 .grp .gh .gn{font-weight:800;font-size:16px}
+h2 .gn{font-weight:800;font-size:15px;color:var(--ink);text-transform:none;letter-spacing:0}
 .grp .gb{padding:4px 14px 10px}
 .grp .gr{display:flex;justify-content:space-between;padding:7px 0;font-size:13.5px;border-bottom:1px solid var(--border)}
 .grp .gr:last-child{border-bottom:none}
@@ -804,6 +805,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 
   <div class="ledger num" style="padding-bottom:16px">
     <div class="lhead"><svg class="ic"><use href="#i-person"/></svg>Bill summary</div>
+    <div class="row" id="blOpenRow"><span class="lbl">Opening balance<span id="blOpenNote" style="display:block;font-size:10px;letter-spacing:.04em;opacity:.75"></span></span><span class="val" id="blOpen">₹0</span></div>
     <div class="row"><span class="lbl">Income (material supplied)</span><span class="val" id="blIn">₹0</span></div>
     <div class="row"><span class="lbl">Less: expenses owed to agent</span><span class="val" id="blOut">₹0</span></div>
     <div class="row"><span class="lbl">Less: advance paid by agent</span><span class="val" id="blAdv">₹0</span></div>
@@ -811,7 +813,13 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
     <div class="row net"><span class="lbl">Net payable</span><span class="val" id="blNet">₹0</span></div>
     <div class="row"><span class="lbl">Less: advance paid to owner</span><span class="val" id="blAdvIn">₹0</span></div>
     <div class="row"><span class="lbl">Already received</span><span class="val sm" id="blGot">₹0</span></div>
-    <div class="row"><span class="lbl">Balance due</span><span class="val sm" id="blDue">₹0</span></div>
+    <div class="row"><span class="lbl">Balance due (this period)</span><span class="val sm" id="blDue">₹0</span></div>
+    <div class="row net" id="blNetBalRow"><span class="lbl">Net balance payable</span><span class="val" id="blNetBal">₹0</span></div>
+  </div>
+
+  <div class="card num" id="blOldCard" style="display:none">
+    <h2><svg class="ic"><use href="#i-list"/></svg><span id="blOldTitle">Previous balance</span><span class="gn" id="blOldTotal" style="margin-left:auto">₹0</span></h2>
+    <div id="blOldList"></div>
   </div>
 
   <div class="card num" id="blFleetCard">
@@ -1101,7 +1109,7 @@ header .date #verTag{display:block;font-size:9.5px;letter-spacing:.1em;color:#7F
 
 <script>
 /* ================= DATA ================= */
-const APP_VERSION = 'v48';
+const APP_VERSION = 'v50';
 const KEY = 'ansar_db_v1';
 const seed = {
   sites: ['KONDOTTY', 'PALLIKKAL'],
@@ -2468,6 +2476,24 @@ function blRows(){
     (!from || e.date>=from) && (!to || e.date<=to))
     .sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
 }
+// Every entry for the same agent and site dated before the period starts.
+function blEarlierRows(){
+  const site = $('blSite').value;
+  if(!site) return [];
+  const from = $('blFrom').value;
+  if(!from) return [];                        // no start date means nothing is "earlier"
+  const a = $('blAgent').value, sec = $('blSrc').value;
+  return db.entries.filter(e =>
+    e.site === site &&
+    e.agent && (!a || e.agent===a) &&
+    (!sec || (sec==='VEH' ? e.src==='VEH' : e.src!=='VEH')) &&
+    e.date < from)
+    .sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
+}
+function blOpening(){
+  const rows = blEarlierRows();
+  return {due: rows.length ? blTotals(rows).due : 0, count: rows.length};
+}
 function blTotals(rows){
   let inc=0, exp=0, expPaid=0, advPay=0, advIn=0, got=0;
   rows.forEach(e => {
@@ -2490,6 +2516,21 @@ function renderBill(){
   $('blNet').textContent = sfmt(t.net);
   $('blGot').textContent = fmt(t.got);
   $('blDue').textContent = sfmt(t.due);
+  const op = blOpening();
+  $('blOpenRow').style.display = $('blFrom').value ? '' : 'none';
+  $('blOpen').textContent = sfmt(op.due);
+  $('blOpenNote').textContent = $('blFrom').value
+    ? `before ${$('blFrom').value} · ${op.count} entr${op.count===1?'y':'ies'}`
+    : '';
+  $('blNetBal').textContent = sfmt(op.due + t.due);
+  // the entries behind that opening balance
+  const earlier = blEarlierRows();
+  $('blOldCard').style.display = earlier.length ? '' : 'none';
+  if(earlier.length){
+    $('blOldTitle').textContent = `Previous balance — before ${$('blFrom').value}`;
+    $('blOldTotal').textContent = sfmt(op.due);
+    $('blOldList').innerHTML = earlier.slice().reverse().map(entryCard).join('');
+  }
   const per = {};
   rows.forEach(e => {
     if(!db.vehicles.includes(e.subject)) return;
@@ -2558,6 +2599,7 @@ function blHtml(rows){
     </tr>`;
   };
 
+  const op = blOpening();
   let body = '', T = {i:0,o:0,paid:0,adv:0,advIn:0,got:0};
   const block = (name, list) => {
     const g = sum(list);
@@ -2569,11 +2611,23 @@ function blHtml(rows){
     if(g.adv)  notes.push(`includes ₹${g.adv.toLocaleString('en-IN')} advance deducted`);
     body += `<tr class="vnet"><td colspan="6">Net — ${esc(name)}${notes.length?` <span class="q">(${notes.join('; ')})</span>`:''}</td><td class="n">${sg(g.net)}</td></tr>`;
   };
+  // Brought-forward section first, then this period's own entries.
+  const earlier = blEarlierRows();
+  if(earlier.length){
+    body += `<tr class="led"><td colspan="7">Previous balance — entries before ${esc(from)}</td></tr>`;
+    body += earlier.map(line).join('');
+    body += `<tr class="vnet"><td colspan="6">Balance brought forward</td><td class="n">${sg(op.due)}</td></tr>`;
+    body += `<tr class="led"><td colspan="7">This period — ${esc(from)} to ${esc(to)}</td></tr>`;
+  }
   Object.keys(byVeh).sort().forEach(v => block(v, byVeh[v]));
   if(other.length) block(`Expense made by ${agent}`, other);
   if(advInRows.length) block(`Advance paid to owner by ${agent}`, advInRows);
 
+
   const grand = T.i - T.o - T.adv, due = grand - T.got - T.advIn;
+  if(earlier.length){
+    body += `<tr class="vnet"><td colspan="6">Balance for this period</td><td class="n">${sg(due)}</td></tr>`;
+  }
   const fname = `${agent} - ${$('blSite').value || 'all sites'} - bill - ${from==='—'?'all':from} to ${to}`.replace(/[\\/:*?"<>|]/g,'-');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fname)}</title><style>
     @page{size:A4;margin:14mm}
@@ -2598,6 +2652,7 @@ function blHtml(rows){
     tr.done td{color:#8a9185}
     .pdv{color:#8a9185}
     .sum div.muted{color:#6e7568;font-size:11px}
+    tr.led td{background:#0b4f43;color:#fff;font-weight:800;font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:7px 8px}
     tr.veh td{background:#f4f1e8;font-weight:800;font-size:12px;color:#0b4f43;letter-spacing:.03em;padding:7px 8px;border-bottom:1px solid #ddd5c2}
     tr.vnet td{font-weight:800;font-size:12px;color:#0b4f43;background:#fcfbf7;border-bottom:1px solid #ddd5c2}
     .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -2608,6 +2663,8 @@ function blHtml(rows){
     .sum div.sep{border-top:1px solid #cfc7b2;margin-top:3px;padding-top:7px}
     .sum div.net{background:#0b4f43;color:#fff;font-weight:800;font-size:14px;border-radius:5px;margin-top:5px;padding:9px 10px}
     .sum div.due{background:#f4f1e8;color:#0b4f43;font-weight:800;font-size:14px;border-radius:5px;margin-top:4px;padding:9px 10px}
+    .sum div.open{border-bottom:1px solid #cfc7b2;margin-bottom:4px;padding-bottom:7px;font-weight:700}
+    .sum div.netbal{background:#0b4f43;color:#fff;font-weight:800;font-size:15px;border-radius:5px;margin-top:5px;padding:10px}
     .sign{margin-top:46px;display:flex;justify-content:space-between;font-size:10px;color:#6e7568}
     .sign div{border-top:1px solid #a9b0a4;padding-top:5px;width:36%;text-align:center}
     .foot{margin-top:16px;font-size:9px;color:#a2a89c;text-align:center;letter-spacing:.06em}
@@ -2631,6 +2688,7 @@ function blHtml(rows){
       <tbody>${body}</tbody>
     </table>
     <div class="sumwrap"><div class="sum">
+      ${op.count ? `<div class="open"><span>Opening balance <span class="q">(before ${esc(from)}, ${op.count} entr${op.count===1?'y':'ies'})</span></span><span>${sg(op.due)}</span></div>` : ''}
       <div><span>Total income</span><span>${money(T.i)}</span></div>
       <div><span>Less: expenses owed to agent</span><span class="r">− ${money(T.o)}</span></div>
       ${T.paid ? `<div class="muted"><span>Expenses already paid (not deducted)</span><span>${money(T.paid)}</span></div>` : ''}
@@ -2638,7 +2696,8 @@ function blHtml(rows){
       <div class="net"><span>NET PAYABLE</span><span>${sg(grand)}</span></div>
       ${T.advIn ? `<div><span>Less: advance paid to owner</span><span class="r">− ${money(T.advIn)}</span></div>` : ''}
       <div class="sep"><span>Already received</span><span>${money(T.got)}</span></div>
-      <div class="due"><span>BALANCE DUE</span><span>${sg(due)}</span></div>
+      <div class="due"><span>BALANCE DUE ${op.count ? '(this period)' : ''}</span><span>${sg(due)}</span></div>
+      ${op.count ? `<div class="netbal"><span>NET BALANCE PAYABLE</span><span>${sg(op.due + due)}</span></div>` : ''}
     </div></div>
     <div class="sign"><div>${esc(agent)}</div><div>For PT Brothers</div></div>
     <div class="foot">Generated by the PT Brothers app</div>
