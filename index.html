@@ -274,6 +274,11 @@ h2 .gn{font-weight:800;font-size:15px;color:var(--ink);text-transform:none;lette
 .mlist .use.map{background:var(--expense-bg);border-color:#EBB9A4;color:var(--expense)}
 .delall{margin-top:12px}
 .delall .btn{background:var(--card);color:var(--expense);border:1px solid #EBB9A4;font-weight:700}
+.pgbar{display:flex;align-items:center;gap:8px;margin:0 0 12px}
+.pgbar:empty{display:none}
+.pgbar .cnt2{flex:1;font-size:12.5px;color:var(--muted)}
+.pgbar button{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:7px 13px;font:inherit;font-size:13px;font-weight:700;color:var(--green);cursor:pointer;box-shadow:var(--shadow)}
+.pgbar button:disabled{color:var(--muted);opacity:.45}
 /* ---------- Manage menu ---------- */
 .mmenu{list-style:none}
 .mmenu li{display:flex; align-items:center; gap:12px; padding:14px 2px; border-bottom:1px solid var(--border); cursor:pointer}
@@ -610,7 +615,24 @@ h2 .gn{font-weight:800;font-size:15px;color:var(--ink);text-transform:none;lette
   <div class="filters">
     <input id="lSearch" placeholder="Search vehicle, name, place…">
   </div>
+  <div class="filters">
+    <select id="lPer">
+      <option value="10">10 per page</option>
+      <option value="25">25 per page</option>
+      <option value="100" selected>100 per page</option>
+      <option value="0">All entries</option>
+    </select>
+    <button class="btn ghost" style="width:auto;flex:1;padding:9px" onclick="toggleSummary()" id="lSumBtn">Category totals</button>
+  </div>
+
+  <div class="card num" id="lSumCard" style="display:none">
+    <h2><svg class="ic"><use href="#i-chart"/></svg>Totals by category<span class="gn" id="lSumAll" style="margin-left:auto"></span></h2>
+    <div id="lSumBody"></div>
+  </div>
+
+  <div class="pgbar" id="lPgTop"></div>
   <div id="entryList"></div>
+  <div class="pgbar" id="lPgBot"></div>
 </div>
 
 <!-- ================= VEHICLES ================= -->
@@ -713,6 +735,13 @@ h2 .gn{font-weight:800;font-size:15px;color:var(--ink);text-transform:none;lette
     <div class="row"><span class="lbl">Paid</span><span class="val sm" id="rePaid">₹0</span></div>
     <div class="row net"><span class="lbl">To pay</span><span class="val" id="reDue">₹0</span></div>
     <div class="row"><span class="lbl">Advance paid (not in expense)</span><span class="val sm" id="reAdv">₹0</span></div>
+  </div>
+
+  <div class="card num" id="rePendCard" style="display:none">
+    <h2><svg class="ic"><use href="#i-wallet"/></svg>Unpaid expenses<span class="gn" id="rePendTotal" style="margin-left:auto">₹0</span></h2>
+    <div id="rePendList"></div>
+    <div class="btnrow"><button class="btn" onclick="closeAllExpenses()">Close all unpaid expenses</button></div>
+    <p class="hint">Marks every expense above as fully paid. Covers only what the filters show, and asks for the delete password.</p>
   </div>
 
 
@@ -1111,7 +1140,7 @@ h2 .gn{font-weight:800;font-size:15px;color:var(--ink);text-transform:none;lette
 
 <script>
 /* ================= DATA ================= */
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 const KEY = 'ansar_db_v1';
 const seed = {
   sites: ['KONDOTTY', 'PALLIKKAL'],
@@ -1541,7 +1570,7 @@ function clearForm(){
 }
 
 /* ================= ENTRIES LIST ================= */
-['lSite','lType','lStatus','lFrom','lTo'].forEach(id => $(id).addEventListener('change', renderList));
+['lSite','lType','lStatus','lFrom','lTo','lPer'].forEach(id => $(id).addEventListener('change', () => { listPage = 1; renderList(); }));
 $('lSearch').addEventListener('input', renderList);
 function renderList(){
   fillKeepValue($('lSite'), db.sites, 'All sites');
@@ -1559,11 +1588,52 @@ function renderList(){
     (!from || e.date>=from) && (!to || e.date<=to) &&
     (!q || [e.subject,e.agent,e.broker,e.owner,e.recvBy,e.vehicle,e.address,e.info,e.remarks].join(' ').toUpperCase().includes(q))
   ).sort((a,b) => ((b.date||'')+(b.time||'')).localeCompare((a.date||'')+(a.time||'')));
+  // ---- totals by category for everything that matched ----
+  $('lSumBtn').textContent = showSummary ? 'Hide totals' : 'Category totals';
+  $('lSumCard').style.display = showSummary ? '' : 'none';
+  if(showSummary){
+    const by = {};
+    rows.forEach(e => {
+      const k = e.ctype === 'INCOME'
+        ? (isAdvIn(e) ? 'ADVANCE TO OWNER' : 'MATERIAL INCOME')
+        : (e.info || 'OTHER');
+      const g = by[k] || (by[k] = {n:0, amt:0, bal:0, inc:e.ctype === 'INCOME'});
+      g.n++; g.amt += e.amount||0;
+      if(e.status === 'PENDING') g.bal += e.balance||0;
+    });
+    const keys = Object.keys(by).sort((a,b) => by[b].amt - by[a].amt);
+    const tot = rows.reduce((s,e) => s + (e.amount||0), 0);
+    $('lSumAll').textContent = `${rows.length} entries · ${fmt(tot)}`;
+    $('lSumBody').innerHTML = keys.map(k => {
+      const g = by[k];
+      return `<div class="bar"><span class="bic ${g.inc?'inc':'exp'}">${icon(g.inc?'i-cash':'i-fuel')}</span>` +
+        `<span class="name">${esc(k)}<div class="sub2">${g.n} entr${g.n===1?'y':'ies'}` +
+        `${g.bal ? ' · '+fmt(g.bal)+' pending' : ''}</div></span>` +
+        `<span class="amt ${g.inc?'g':'r'}">${fmt(g.amt)}</span></div>`;
+    }).join('');
+  }
+
   if(!rows.length){
-    $('entryList').innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-lorry"/></svg><br>No entries yet.<br>Add your first one from the New Entry tab.</div>`;
+    $('entryList').innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><use href="#i-lorry"/></svg><br>No entries match this selection.<br>Change the filters, or add one from the entry tab.</div>`;
+    $('lPgTop').innerHTML = $('lPgBot').innerHTML = '';
     return;
   }
-  $('entryList').innerHTML = rows.map(entryCard).join('');
+
+  // ---- paging ----
+  const per = +$('lPer').value || 0;              // 0 means show them all
+  const pages = per ? Math.max(1, Math.ceil(rows.length / per)) : 1;
+  if(listPage > pages) listPage = pages;
+  const start = per ? (listPage - 1) * per : 0;
+  const slice = per ? rows.slice(start, start + per) : rows;
+  const shown = `Showing ${start + 1}–${start + slice.length} of ${rows.length}`;
+  const bar = pages > 1
+    ? `<button onclick="goPage(${listPage-1})" ${listPage<=1?'disabled':''}>‹ Prev</button>` +
+      `<span class="cnt2" style="text-align:center">${shown} · page ${listPage}/${pages}</span>` +
+      `<button onclick="goPage(${listPage+1})" ${listPage>=pages?'disabled':''}>Next ›</button>`
+    : `<span class="cnt2">${rows.length} entr${rows.length===1?'y':'ies'}</span>`;
+  $('lPgTop').innerHTML = bar;
+  $('lPgBot').innerHTML = pages > 1 ? bar : '';
+  $('entryList').innerHTML = slice.map(entryCard).join('');
 }
 function entryCard(e){ return `
     <div class="entry ${e.ctype}">
@@ -1753,6 +1823,9 @@ function isVehEntry(e){ return e.src==='VEH'; }
 function quarry(){ return db.entries.filter(e => e.src!=='VEH'); }
 function sfmt(n){ return (n<0?'−':'') + fmt(Math.abs(n)); }
 let listSection = 'Q';
+let listPage = 1, showSummary = false;
+function toggleSummary(){ showSummary = !showSummary; renderList(); }
+function goPage(n){ listPage = n; renderList(); window.scrollTo(0,0); }
 function showList(sec){ listSection = sec; showPage('list'); }
 function renderVeh(){ if($('page-list').classList.contains('active')) renderList(); }
 
@@ -1894,7 +1967,18 @@ function renderReportPage(p){
     S('rsCap', fmt(cap)); S('rsRoi', sfmt(t.net - cap));
   }
   if(p==='ri'){ S('riIn', fmt(t.inc)); S('riGot', fmt(t.got)); S('riDue', fmt(t.rec)); }
-  if(p==='re'){ S('reOut', fmt(t.exp)); S('rePaid', fmt(t.paid)); S('reDue', fmt(t.pay)); S('reAdv', fmt(t.advPay)); }
+  if(p==='re'){
+    S('reOut', fmt(t.exp)); S('rePaid', fmt(t.paid)); S('reDue', fmt(t.pay)); S('reAdv', fmt(t.advPay));
+    const pend = rows.filter(e => e.status === 'PENDING' && (e.balance||0) > 0)
+                     .sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
+    const tot = pend.reduce((s,e) => s + (e.balance||0), 0);
+    $('rePendCard').style.display = pend.length ? '' : 'none';
+    $('rePendTotal').textContent = fmt(tot);
+    $('rePendList').innerHTML = pend.map(e =>
+      `<div class="bar"><span class="bic exp">${icon(catIcon(e))}</span><span class="name">${esc(e.subject)}` +
+      `<div class="sub2">${esc(e.date)} · ${esc(e.info||'')} · billed ${fmt(e.amount)} · paid ${fmt(e.advance||0)}</div></span>` +
+      `<span class="amt r">${fmt(e.balance)}</span></div>`).join('');
+  }
   if(p==='ra'){ S('raTotal', fmt(t.advIn)); S('raCount', String(rows.length)); }
   if(p==='rw'){
     S('rwWage', fmt(t.wage)); S('rwOt', fmt(t.ot)); S('rwAdv', '− ' + fmt(t.adv));
@@ -2536,6 +2620,32 @@ function pendingFor(agent, site, beforeDate){
 }
 // Pays `amount` into those entries, oldest first. Returns what was applied,
 // what is left over, and a line per entry for the confirmation message.
+// Settles every unpaid expense the Expense report currently shows.
+function closeAllExpenses(){
+  if(!$('reSite').value){ toast('Choose a site first'); return; }
+  const pend = rRows('re').filter(e => e.status === 'PENDING' && (e.balance||0) > 0)
+                          .sort((a,b) => ((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
+  if(!pend.length){ toast('Nothing unpaid'); return; }
+  const total = pend.reduce((s,e) => s + (e.balance||0), 0);
+  const led = $('reSrc').value === 'VEH' ? 'Vehicle ledger'
+            : ($('reSrc').value === 'Q' ? 'Quarry ledger' : 'Quarry + Vehicle');
+  if(!confirm(`Mark ${pend.length} expense${pend.length===1?'':'s'} as fully paid?\n\n` +
+              `${$('reSite').value} · ${led}\nTotal ${fmt(total)}\n\nThis clears every unpaid balance above.`)) return;
+  const pin = prompt(`Enter the delete password to close ${fmt(total)} across ${pend.length} expense${pend.length===1?'':'s'}:`);
+  if(pin === null) return;
+  if(pin !== (db.pin || '1234')){ toast('Wrong password — nothing changed'); return; }
+  const hits = [];
+  pend.forEach(e => {
+    const take = e.balance;
+    e.advance = (e.advance||0) + take;
+    e.balance = 0;
+    e.status = 'CLOSED';
+    hits.push({date:e.date, subject:e.subject, paid:take, left:0, closed:true});
+  });
+  save(); renderReportPage('re'); renderDash();
+  alert(settleReport({applied: total, leftover: 0, hits}, 0, true));
+  toast(`Closed ${fmt(total)} across ${hits.length} expense${hits.length===1?'':'s'}`);
+}
 function closeAllPending(){
   const agent = $('blAgent').value, site = $('blSite').value;
   if(!site){ toast('Choose a site first'); return; }
